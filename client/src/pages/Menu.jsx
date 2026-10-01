@@ -39,7 +39,7 @@ const Menu = () => {
                             item.description.toLowerCase().includes(searchQuery.toLowerCase());
       return matchesCategory && matchesSearch;
     });
-  }, [activeCategory, searchQuery]);
+  }, [activeCategory, searchQuery, menuItems]);
 
   return (
     <div className="min-h-screen bg-bosal-beige pt-24 pb-20">
@@ -245,5 +245,6 @@ const Menu = () => {
 };
 
 export default Menu;
+
 
 
