@@ -97,9 +97,9 @@ Build endpoints for registered customers to access their Profile and view their 
 ## Phase 9: Admin Management
 **What is to be achieved**:
 Develop protected admin endpoints to perform CRUD operations on Menu Items, Categories, Delivery Zones, and toggle the global Restaurant ordering availability. 
-**Status**: Pending.
+**Status**: Completed.
 **Problems Encountered & Solutions**:
-- *(To be updated during implementation)*
+- Decided against completely deleting Menu Items (hard delete) so we don't break past Order receipts. Solved by implementing a "Soft Delete" endpoint that simply changes isAvailable to alse.
 
 ---
 
@@ -127,6 +127,7 @@ Conduct end-to-end testing of the complete user journeys (Guest Checkout, Regist
 **Status**: Pending.
 **Problems Encountered & Solutions**:
 - *(To be updated during implementation)*
+
 
 
 
