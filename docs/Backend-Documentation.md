@@ -88,9 +88,9 @@ Implement the order lifecycle logic and admin endpoints to transition order stat
 ## Phase 8: Customer Account and Orders
 **What is to be achieved**:
 Build endpoints for registered customers to access their Profile and view their Order History (My Orders). Ensure secure order ownership so customers cannot access other users' orders.
-**Status**: Pending.
+**Status**: Completed.
 **Problems Encountered & Solutions**:
-- *(To be updated during implementation)*
+- Because the Order schema was properly designed with a user reference, fetching a user's personal order history securely was a straightforward query using their JWT identity.
 
 ---
 
@@ -127,6 +127,7 @@ Conduct end-to-end testing of the complete user journeys (Guest Checkout, Regist
 **Status**: Pending.
 **Problems Encountered & Solutions**:
 - *(To be updated during implementation)*
+
 
 
 
