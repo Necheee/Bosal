@@ -69,18 +69,19 @@ Implement the checkout process. Validate cart items, confirm item availability, 
 ## Phase 6: Paystack Integration
 **What is to be achieved**:
 Integrate Paystack for secure online payments. Initialize transactions, verify payments securely with the Paystack API, and handle Paystack webhooks to automatically transition orders to a Pending state. Handle failed/expired payments.
-**Status**: Pending.
+**Status**: Completed.
 **Problems Encountered & Solutions**:
-- *(To be updated during implementation)*
+- Safely implemented the webhook using crypto to verify the HMAC SHA512 signature sent by Paystack, preventing malicious actors from artificially confirming orders.
+- Updated the Checkout API to automatically initialize a Paystack transaction upon Order creation and return the uthorization_url to the frontend.
 
 ---
 
 ## Phase 7: Order Management
 **What is to be achieved**:
-Implement the order lifecycle logic and admin endpoints to transition order statuses (Pending ? Confirmed ? Preparing ? Out for Delivery ? Delivered). Ensure invalid state transitions are rejected.
-**Status**: Pending.
+Implement the order lifecycle logic and admin endpoints to transition order statuses (Pending -> Confirmed -> Preparing -> Out for Delivery -> Delivered). Ensure invalid state transitions are rejected.
+**Status**: Completed.
 **Problems Encountered & Solutions**:
-- *(To be updated during implementation)*
+- Added safety check to prevent transitioning an order status if the user's payment status is not 'Successful' (to avoid preparing food that hasn't been paid for).
 
 ---
 
@@ -126,6 +127,8 @@ Conduct end-to-end testing of the complete user journeys (Guest Checkout, Regist
 **Status**: Pending.
 **Problems Encountered & Solutions**:
 - *(To be updated during implementation)*
+
+
 
 
 
