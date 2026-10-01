@@ -22,9 +22,10 @@ Inspect the completed frontend, understand its component structure, routing, and
 ## Phase 1: Backend Foundation
 **What is to be achieved**:
 Establish the Node.js/Express server in the server directory. Set up environment variable management (Development/Production), MongoDB connection, centralized error handling middleware, security middleware (CORS, helmet), and basic logging.
-**Status**: Pending.
+**Status**: Completed.
 **Problems Encountered & Solutions**:
-- *(To be updated during implementation)*
+- PowerShell execution policy blocked npm scripts. Handled by running npm.cmd.
+- Port 5000 in use caused app crash upon boot. Solved by switching to PORT 5001.
 
 ---
 
@@ -124,3 +125,5 @@ Conduct end-to-end testing of the complete user journeys (Guest Checkout, Regist
 **Status**: Pending.
 **Problems Encountered & Solutions**:
 - *(To be updated during implementation)*
+
+
