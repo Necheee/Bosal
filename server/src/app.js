@@ -16,6 +16,8 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(morgan('dev'));
 
+const authRoutes = require('./routes/authRoutes');
+
 // Routes Placeholder
 app.get('/api/health', (req, res) => {
     res.status(200).json({ status: 'success', message: 'API is running' });
@@ -26,3 +28,4 @@ app.use(notFound);
 app.use(errorHandler);
 
 module.exports = app;
+

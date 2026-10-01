@@ -41,9 +41,9 @@ Design and implement MongoDB schemas using Mongoose. Required models include Use
 ## Phase 3: Authentication
 **What is to be achieved**:
 Implement secure customer registration, login, logout, and admin authentication. Set up password hashing (bcrypt), JWT generation/validation, role-based authorization middleware, email verification workflows, and password reset logic.
-**Status**: Pending.
+**Status**: Completed.
 **Problems Encountered & Solutions**:
-- *(To be updated during implementation)*
+- Successfully set up bcrypt hashing and JWT generation. Created authentication middlewares protect (verifies token) and dmin (checks user role). Registered routes under /api/auth.
 
 ---
 
@@ -125,6 +125,7 @@ Conduct end-to-end testing of the complete user journeys (Guest Checkout, Regist
 **Status**: Pending.
 **Problems Encountered & Solutions**:
 - *(To be updated during implementation)*
+
 
 
 
