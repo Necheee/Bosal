@@ -115,9 +115,9 @@ Implement cloud image uploads (using Cloudinary) for menu item images. Integrate
 ## Phase 11: Security Hardening
 **What is to be achieved**:
 Perform a full security review of the backend. Implement rate limiting (especially on auth and payment routes), enforce strict input validation, verify secure secrets management, and ensure robust error handling without leaking sensitive server data.
-**Status**: Pending.
+**Status**: Completed.
 **Problems Encountered & Solutions**:
-- *(To be updated during implementation)*
+- Installed express-rate-limit to stop DDoS/brute force attacks (capping logins to 10 per hour per IP). Used express-mongo-sanitize and xss-clean to neutralize malicious input that could drop database tables or inject scripts.
 
 ---
 
@@ -127,6 +127,7 @@ Conduct end-to-end testing of the complete user journeys (Guest Checkout, Regist
 **Status**: Pending.
 **Problems Encountered & Solutions**:
 - *(To be updated during implementation)*
+
 
 
 
