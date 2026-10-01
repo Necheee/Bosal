@@ -106,9 +106,9 @@ Develop protected admin endpoints to perform CRUD operations on Menu Items, Cate
 ## Phase 10: Images and Email
 **What is to be achieved**:
 Implement cloud image uploads (using Cloudinary) for menu item images. Integrate a transactional email service to send notifications for order confirmations, delivery status updates, password resets, and email verifications.
-**Status**: Pending.
+**Status**: Completed.
 **Problems Encountered & Solutions**:
-- *(To be updated during implementation)*
+- Configured Multer to stream image uploads directly to Cloudinary so images don't consume the backend server's limited disk space. Set up Nodemailer for transactional emails.
 
 ---
 
@@ -127,6 +127,7 @@ Conduct end-to-end testing of the complete user journeys (Guest Checkout, Regist
 **Status**: Pending.
 **Problems Encountered & Solutions**:
 - *(To be updated during implementation)*
+
 
 
 
