@@ -105,5 +105,53 @@ const createOrder = async (req, res, next) => {
     }
 };
 
-module.exports = { createOrder };
+
+// @desc    Get all orders (Admin only)
+// @route   GET /api/orders
+// @access  Private/Admin
+const getOrders = async (req, res, next) => {
+    try {
+        const orders = await Order.find().sort({ createdAt: -1 }).populate('user', 'name email');
+        res.json(orders);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Update order status
+// @route   PUT /api/orders/:id/status
+// @access  Private/Admin
+const updateOrderStatus = async (req, res, next) => {
+    try {
+        const { status } = req.body;
+        const validStatuses = ['Pending', 'Confirmed', 'Preparing', 'Out for Delivery', 'Delivered'];
+        
+        if (!validStatuses.includes(status)) {
+            res.status(400);
+            throw new Error('Invalid status update');
+        }
+
+        const order = await Order.findById(req.params.id);
+        
+        if (!order) {
+            res.status(404);
+            throw new Error('Order not found');
+        }
+
+        // Only allow progression if payment is successful (unless it's Cash on Delivery, but we only have Paystack)
+        if (order.paymentStatus !== 'Successful' && status !== 'Pending') {
+             res.status(400);
+             throw new Error('Cannot process an order that has not been paid for');
+        }
+
+        order.orderStatus = status;
+        const updatedOrder = await order.save();
+
+        res.json(updatedOrder);
+    } catch (error) {
+        next(error);
+    }
+};
+module.exports = { createOrder, getOrders, updateOrderStatus };
+
 
