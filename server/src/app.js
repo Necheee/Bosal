@@ -18,6 +18,10 @@ app.use(morgan('dev'));
 
 const authRoutes = require('./routes/authRoutes');
 
+const menuRoutes = require('./routes/menuRoutes');
+const deliveryZoneRoutes = require('./routes/deliveryZoneRoutes');
+const restaurantRoutes = require('./routes/restaurantRoutes');
+
 // Routes Placeholder
 app.get('/api/health', (req, res) => {
     res.status(200).json({ status: 'success', message: 'API is running' });
@@ -28,4 +32,5 @@ app.use(notFound);
 app.use(errorHandler);
 
 module.exports = app;
+
 
