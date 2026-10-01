@@ -26,6 +26,8 @@ const orderRoutes = require('./routes/orderRoutes');
 
 const webhookRoutes = require('./routes/webhookRoutes');
 
+const uploadRoutes = require('./routes/uploadRoutes');
+
 // Routes Placeholder
 app.get('/api/health', (req, res) => {
     res.status(200).json({ status: 'success', message: 'API is running' });
@@ -36,6 +38,7 @@ app.use(notFound);
 app.use(errorHandler);
 
 module.exports = app;
+
 
 
 
