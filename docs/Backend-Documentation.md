@@ -32,9 +32,9 @@ Establish the Node.js/Express server in the server directory. Set up environment
 ## Phase 2: Database Models
 **What is to be achieved**:
 Design and implement MongoDB schemas using Mongoose. Required models include Users, Categories, Menu Items (with soft-delete/availability flags), Delivery Zones, Orders (capturing historical price snapshots), and Restaurant Settings.
-**Status**: Pending.
+**Status**: Completed.
 **Problems Encountered & Solutions**:
-- *(To be updated during implementation)*
+- Implemented historical price locking in the Order schema by creating a subdocument orderItemSchema with priceAtPurchase to prevent old orders from changing when menu prices are updated.
 
 ---
 
@@ -125,5 +125,6 @@ Conduct end-to-end testing of the complete user journeys (Guest Checkout, Regist
 **Status**: Pending.
 **Problems Encountered & Solutions**:
 - *(To be updated during implementation)*
+
 
 
