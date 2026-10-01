@@ -59,9 +59,10 @@ Develop public APIs for the frontend to fetch available Menu Items, Categories, 
 ## Phase 5: Cart and Order Creation
 **What is to be achieved**:
 Implement the checkout process. Validate cart items, confirm item availability, fetch server-side prices, calculate subtotals, validate the delivery zone/fee, and generate an Order in a Payment Pending state. Support both Guest and Registered Customer checkouts.
-**Status**: Pending.
+**Status**: Completed.
 **Problems Encountered & Solutions**:
-- *(To be updated during implementation)*
+- Needed a way to handle both Guest and Registered Checkouts on the same route. Solved by creating a protectOptional middleware that attaches the user if a valid token is provided but proceeds without failing if no token is found.
+- The server now securely ignores frontend prices and queries the database for active prices and delivery fees to calculate the total.
 
 ---
 
@@ -125,6 +126,7 @@ Conduct end-to-end testing of the complete user journeys (Guest Checkout, Regist
 **Status**: Pending.
 **Problems Encountered & Solutions**:
 - *(To be updated during implementation)*
+
 
 
 
