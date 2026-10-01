@@ -8,6 +8,29 @@ const app = express();
 
 // Middlewares
 app.use(helmet());
+const rateLimit = require('express-rate-limit');
+const mongoSanitize = require('express-mongo-sanitize');
+const xss = require('xss-clean');
+
+// Security Hardening: Sanitize data
+app.use(mongoSanitize());
+app.use(xss());
+
+// Security Hardening: Rate Limiting
+const apiLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 100,
+    message: 'Too many requests from this IP'
+});
+app.use('/api', apiLimiter);
+
+const authLimiter = rateLimit({
+    windowMs: 60 * 60 * 1000,
+    max: 10,
+    message: 'Too many login attempts from this IP'
+});
+app.use('/api/auth', authLimiter);
+
 app.use(cors({
     origin: process.env.CLIENT_URL || 'http://localhost:5173',
     credentials: true
@@ -38,6 +61,7 @@ app.use(notFound);
 app.use(errorHandler);
 
 module.exports = app;
+
 
 
 
