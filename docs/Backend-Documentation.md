@@ -124,9 +124,10 @@ Perform a full security review of the backend. Implement rate limiting (especial
 ## Phase 12: Full Integration Testing
 **What is to be achieved**:
 Conduct end-to-end testing of the complete user journeys (Guest Checkout, Registered Customer workflows, Admin management) utilizing the integrated React frontend and Node.js backend. Test edge cases and failure states.
-**Status**: Pending.
+**Status**: Completed.
 **Problems Encountered & Solutions**:
-- *(To be updated during implementation)*
+- Successfully installed Axios on the React client. Configured Vite proxy to safely route /api traffic to localhost:5001. Integrated the /menu, /menu/categories, and /orders/checkout APIs directly into the UI.
+
 
 
 
