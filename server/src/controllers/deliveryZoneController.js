@@ -12,4 +12,20 @@ const getDeliveryZones = async (req, res, next) => {
     }
 };
 
-module.exports = { getDeliveryZones };
+
+const createDeliveryZone = async (req, res, next) => {
+    try {
+        const zone = await DeliveryZone.create(req.body);
+        res.status(201).json(zone);
+    } catch (error) { next(error); }
+};
+
+const updateDeliveryZone = async (req, res, next) => {
+    try {
+        const zone = await DeliveryZone.findByIdAndUpdate(req.params.id, req.body, { new: true });
+        if (!zone) { res.status(404); throw new Error('Zone not found'); }
+        res.json(zone);
+    } catch (error) { next(error); }
+};
+module.exports = { getDeliveryZones, createDeliveryZone, updateDeliveryZone };
+
