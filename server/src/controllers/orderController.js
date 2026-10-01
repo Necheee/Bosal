@@ -152,6 +152,24 @@ const updateOrderStatus = async (req, res, next) => {
         next(error);
     }
 };
-module.exports = { createOrder, getOrders, updateOrderStatus };
+
+// @desc    Get logged in user orders
+// @route   GET /api/orders/my-orders
+// @access  Private
+const getUserOrders = async (req, res, next) => {
+    try {
+        if (!req.user) {
+            res.status(401);
+            throw new Error('Not authorized to view these orders');
+        }
+        // Fetch only orders belonging to the logged-in user
+        const orders = await Order.find({ user: req.user._id }).sort({ createdAt: -1 });
+        res.json(orders);
+    } catch (error) {
+        next(error);
+    }
+};
+module.exports = { createOrder, getOrders, updateOrderStatus, getUserOrders };
+
 
 
