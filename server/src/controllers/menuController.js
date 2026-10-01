@@ -37,4 +37,46 @@ const getFeaturedDishes = async (req, res, next) => {
     }
 };
 
-module.exports = { getMenuItems, getCategories, getFeaturedDishes };
+
+// --- ADMIN CATEGORY METHODS ---
+const createCategory = async (req, res, next) => {
+    try {
+        const category = await Category.create(req.body);
+        res.status(201).json(category);
+    } catch (error) { next(error); }
+};
+
+const updateCategory = async (req, res, next) => {
+    try {
+        const category = await Category.findByIdAndUpdate(req.params.id, req.body, { new: true });
+        if (!category) { res.status(404); throw new Error('Category not found'); }
+        res.json(category);
+    } catch (error) { next(error); }
+};
+
+// --- ADMIN MENU ITEM METHODS ---
+const createMenuItem = async (req, res, next) => {
+    try {
+        const item = await MenuItem.create(req.body);
+        res.status(201).json(item);
+    } catch (error) { next(error); }
+};
+
+const updateMenuItem = async (req, res, next) => {
+    try {
+        const item = await MenuItem.findByIdAndUpdate(req.params.id, req.body, { new: true });
+        if (!item) { res.status(404); throw new Error('Menu item not found'); }
+        res.json(item);
+    } catch (error) { next(error); }
+};
+
+const deleteMenuItem = async (req, res, next) => {
+    try {
+        // Soft delete: just mark as unavailable
+        const item = await MenuItem.findByIdAndUpdate(req.params.id, { isAvailable: false }, { new: true });
+        if (!item) { res.status(404); throw new Error('Menu item not found'); }
+        res.json({ message: 'Menu item marked as unavailable (soft delete)' });
+    } catch (error) { next(error); }
+};
+module.exports = { getMenuItems, getCategories, getFeaturedDishes, createCategory, updateCategory, createMenuItem, updateMenuItem, deleteMenuItem };
+
