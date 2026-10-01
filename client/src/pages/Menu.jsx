@@ -2,11 +2,19 @@ import { useState, useMemo } from 'react';
 /* eslint-disable no-unused-vars */
 import { motion, AnimatePresence } from 'framer-motion';
 import { Search, X, ShoppingBag, CheckCircle } from 'lucide-react';
-import { menuItems, menuCategories } from '../data/mockData';
+import api from '../api/axios';
+import { useEffect } from 'react';
 import useCartStore from '../store/cartStore';
 
 const Menu = () => {
   const [activeCategory, setActiveCategory] = useState('All');
+  const [menuItems, setMenuItems] = useState([]);
+  const [menuCategories, setMenuCategories] = useState(['All']);
+
+  useEffect(() => {
+    api.get('/menu').then(res => setMenuItems(res.data)).catch(err => console.error(err));
+    api.get('/menu/categories').then(res => setMenuCategories(['All', ...res.data.map(c => c.name)])).catch(err => console.error(err));
+  }, []);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedFood, setSelectedFood] = useState(null);
   const [quantity, setQuantity] = useState(1);
@@ -26,7 +34,7 @@ const Menu = () => {
 
   const filteredMenu = useMemo(() => {
     return menuItems.filter(item => {
-      const matchesCategory = activeCategory === 'All' || item.category === activeCategory;
+      const matchesCategory = activeCategory === 'All' || item.category?.name === activeCategory;
       const matchesSearch = item.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
                             item.description.toLowerCase().includes(searchQuery.toLowerCase());
       return matchesCategory && matchesSearch;
@@ -86,7 +94,7 @@ const Menu = () => {
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.9 }}
                 transition={{ duration: 0.3 }}
-                key={item.id}
+                key={item._id}
                 onClick={() => setSelectedFood(item)}
                 className="bg-white rounded-2xl overflow-hidden shadow-sm hover:shadow-xl transition-shadow cursor-pointer group flex flex-col"
               >
@@ -170,7 +178,7 @@ const Menu = () => {
 
               <div className="w-full md:w-1/2 p-6 md:p-10 overflow-y-auto flex flex-col">
                 <div className="uppercase tracking-widest text-xs font-bold text-bosal-bright-green mb-3">
-                  {selectedFood.category}
+                  {selectedFood.category?.name}
                 </div>
                 <h2 className="text-3xl md:text-4xl font-display font-bold text-bosal-deep-green mb-3">
                   {selectedFood.name}
@@ -237,4 +245,5 @@ const Menu = () => {
 };
 
 export default Menu;
+
 

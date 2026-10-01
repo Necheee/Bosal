@@ -3,10 +3,21 @@ import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowLeft, CreditCard, Wallet, Truck, Store, CheckCircle2, ShoppingCart } from 'lucide-react';
 import useCartStore from '../store/cartStore';
+import api from '../api/axios';
+import { useEffect } from 'react';
 
 const Checkout = () => {
   const navigate = useNavigate();
   const { items, getSubtotal, deliveryFee, clearCart } = useCartStore();
+  const [zones, setZones] = useState([]);
+  const [selectedZone, setSelectedZone] = useState('');
+
+  useEffect(() => {
+    api.get('/delivery-zones').then(res => {
+      setZones(res.data);
+      if (res.data.length > 0) setSelectedZone(res.data[0]._id);
+    });
+  }, []);
   const [orderMethod, setOrderMethod] = useState('delivery'); // 'delivery' or 'pickup'
   const [paymentMethod, setPaymentMethod] = useState('card'); // 'card' or 'transfer'
   const [isProcessing, setIsProcessing] = useState(false);
@@ -42,17 +53,27 @@ const Checkout = () => {
     );
   }
 
-  const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
     e.preventDefault();
     setIsProcessing(true);
-    setConfirmedTotal(finalTotal);
     
-    // Simulate payment processing delay
-    setTimeout(() => {
+    try {
+      const payload = {
+        items: items.map(item => ({ menuItem: item._id, quantity: item.quantity })),
+        fulfilmentMethod: orderMethod,
+        guestInfo: { name: 'Website Guest', phone: '08000000000', email: 'guest@example.com' }
+      };
+      if (orderMethod === 'delivery') {
+        payload.deliveryInfo = { zone: selectedZone, address: 'Test Address' };
+      }
+      
+      const res = await api.post('/orders/checkout', payload);
+      window.location.href = res.data.authorization_url;
+    } catch (err) {
+      console.error(err);
+      alert('Error creating order');
       setIsProcessing(false);
-      setIsSuccess(true);
-      clearCart();
-    }, 2500);
+    }
   };
 
   if (isSuccess) {
@@ -323,7 +344,7 @@ const Checkout = () => {
               
               <div className="space-y-4 mb-6 pb-6 border-b border-bosal-beige/20 max-h-64 overflow-y-auto hide-scrollbar">
                 {items.map(item => (
-                  <div key={item.id} className="flex justify-between items-start text-sm">
+                  <div key={item._id} className="flex justify-between items-start text-sm">
                     <div className="flex gap-2">
                       <span className="text-bosal-bright-green font-bold">{item.quantity}x</span>
                       <span className="text-bosal-beige/80 truncate w-40">{item.name}</span>
@@ -382,3 +403,4 @@ const Checkout = () => {
 };
 
 export default Checkout;
+
