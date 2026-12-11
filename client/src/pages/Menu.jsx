@@ -23,7 +23,7 @@ const Menu = () => {
   const addToCart = useCartStore(state => state.addToCart);
 
   const handleAddToCart = () => {
-    addToCart(selectedFood, quantity);
+    addToCart({ ...selectedFood, image: selectedFood.imageUrl || selectedFood.image }, quantity);
     setSelectedFood(null);
     setQuantity(1);
     
@@ -100,7 +100,7 @@ const Menu = () => {
               >
                 <div className="relative h-64 overflow-hidden">
                   <img 
-                    src={item.image} 
+                    src={item.imageUrl || item.image || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=800'} 
                     alt={item.name} 
                     className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                   />
@@ -173,7 +173,7 @@ const Menu = () => {
                 className="w-full md:w-1/2 h-64 relative"
                 style={{ minHeight: '400px' }}
               >
-                <img src={selectedFood.image} alt={selectedFood.name} className="w-full h-full object-cover" />
+                <img src={selectedFood.imageUrl || selectedFood.image || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=800'} alt={selectedFood.name} className="w-full h-full object-cover" />
               </div>
 
               <div className="w-full md:w-1/2 p-6 md:p-10 overflow-y-auto flex flex-col">

@@ -1,16 +1,32 @@
 import { motion, AnimatePresence } from 'framer-motion';
-import { featuredDishes } from '../../data/mockData';
+import { useState, useEffect } from 'react';
+import api from '../../api/axios';
 import { Plus, CheckCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import useCartStore from '../../store/cartStore';
-import { useState } from 'react';
 
 const FeaturedDishes = () => {
+  const [featuredDishes, setFeaturedDishes] = useState([]);
   const { addToCart } = useCartStore();
   const [showToast, setShowToast] = useState(false);
 
+  useEffect(() => {
+    api.get('/menu/featured')
+      .then(res => {
+        if (res.data && res.data.length > 0) {
+          setFeaturedDishes(res.data);
+        } else {
+          // If no dishes are flagged as featured yet, correlate with first 3 available menu items
+          api.get('/menu')
+            .then(allRes => setFeaturedDishes(allRes.data.slice(0, 3)))
+            .catch(console.error);
+        }
+      })
+      .catch(console.error);
+  }, []);
+
   const handleAdd = (dish) => {
-    addToCart({ ...dish, quantity: 1 });
+    addToCart({ ...dish, image: dish.imageUrl || dish.image, quantity: 1 });
     setShowToast(true);
     setTimeout(() => setShowToast(false), 3000);
   };
@@ -33,7 +49,7 @@ const FeaturedDishes = () => {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
           {featuredDishes.map((dish, index) => (
             <motion.div
-              key={dish.id}
+              key={dish._id}
               initial={{ opacity: 0, y: 20 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true }}
@@ -42,7 +58,7 @@ const FeaturedDishes = () => {
             >
               <div className="relative h-64 overflow-hidden">
                 <img 
-                  src={dish.image} 
+                  src={dish.imageUrl || dish.image || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=800'} 
                   alt={dish.name} 
                   className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
                 />
@@ -51,7 +67,7 @@ const FeaturedDishes = () => {
               <div className="p-6 flex flex-col grow">
                 <div className="flex justify-between items-start mb-2">
                   <h3 className="text-xl font-display font-bold text-bosal-deep-green">{dish.name}</h3>
-                  <span className="font-sans font-medium text-bosal-bright-green">₦{dish.price.toLocaleString()}</span>
+                  <span className="font-sans font-medium text-bosal-bright-green">₦{dish.price?.toLocaleString()}</span>
                 </div>
                 <p className="text-bosal-deep-green/70 text-sm mb-6 grow leading-relaxed">
                   {dish.description}
