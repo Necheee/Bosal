@@ -1,17 +1,77 @@
 const express = require('express');
 const router = express.Router();
-const { upload } = require('../config/cloudinary');
+const { upload, isR2Configured, uploadToR2, getFromR2 } = require('../config/r2');
 const { protect, admin } = require('../middlewares/authMiddleware');
 
-router.post('/', protect, admin, upload.single('image'), (req, res) => {
-    if (!req.file) {
-        return res.status(400).send('No image uploaded');
-    }
-    res.json({
-        message: 'Image uploaded successfully',
-        imageUrl: req.file.path,
-        imageId: req.file.filename
+router.post('/', protect, admin, (req, res) => {
+    upload.single('image')(req, res, async (err) => {
+        if (err) {
+            console.error('Image Upload Error:', err);
+            return res.status(400).json({
+                message: err.message || 'Image upload failed',
+            });
+        }
+        if (!req.file) {
+            return res.status(400).json({ message: 'No image file uploaded' });
+        }
+
+        try {
+            const baseUrl = `${req.protocol}://${req.get('host')}`;
+
+            if (isR2Configured) {
+                const { key, publicUrl } = await uploadToR2(req.file);
+                const imageUrl = publicUrl || `${baseUrl}/api/upload/file/${key}`;
+
+                return res.json({
+                    message: 'Image uploaded successfully to Cloudflare R2',
+                    imageUrl,
+                    imageId: key,
+                });
+            }
+
+            // Local disk fallback
+            const imageUrl = `${baseUrl}/uploads/${req.file.filename}`;
+            return res.json({
+                message: 'Image uploaded successfully',
+                imageUrl,
+                imageId: req.file.filename,
+            });
+        } catch (uploadErr) {
+            console.error('Cloudflare R2 Upload Error:', uploadErr);
+            return res.status(500).json({
+                message: uploadErr.message || 'Image upload to Cloudflare R2 failed',
+            });
+        }
     });
 });
+
+// Stream image from R2 when no public R2 domain/r2.dev URL is configured
+const serveR2Image = async (req, res) => {
+    if (!isR2Configured) {
+        return res.status(404).json({ message: 'Cloudflare R2 is not configured' });
+    }
+
+    const key = req.params.folder
+        ? `${req.params.folder}/${req.params.filename}`
+        : req.params.filename;
+
+    try {
+        const data = await getFromR2(key);
+        if (data.ContentType) {
+            res.setHeader('Content-Type', data.ContentType);
+        }
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        data.Body.pipe(res);
+    } catch (error) {
+        if (error.name === 'NoSuchKey' || error.$metadata?.httpStatusCode === 404) {
+            return res.status(404).json({ message: 'Image not found' });
+        }
+        console.error('Cloudflare R2 Fetch Error:', error);
+        return res.status(500).json({ message: 'Failed to retrieve image' });
+    }
+};
+
+router.get('/file/:folder/:filename', serveR2Image);
+router.get('/file/:filename', serveR2Image);
 
 module.exports = router;
