@@ -123,10 +123,10 @@ const getOrders = async (req, res, next) => {
 // @access  Private/Admin
 const updateOrderStatus = async (req, res, next) => {
     try {
-        const { status } = req.body;
-        const validStatuses = ['Pending', 'Confirmed', 'Preparing', 'Out for Delivery', 'Delivered'];
+        const { status, paymentStatus } = req.body;
+        const validStatuses = ['Pending', 'Confirmed', 'Preparing', 'Out for Delivery', 'Delivered', 'Cancelled'];
         
-        if (!validStatuses.includes(status)) {
+        if (status && !validStatuses.includes(status)) {
             res.status(400);
             throw new Error('Invalid status update');
         }
@@ -138,15 +138,20 @@ const updateOrderStatus = async (req, res, next) => {
             throw new Error('Order not found');
         }
 
-        // Only allow progression if payment is successful (unless it's Cash on Delivery, but we only have Paystack)
-        if (order.paymentStatus !== 'Successful' && status !== 'Pending') {
-             res.status(400);
-             throw new Error('Cannot process an order that has not been paid for');
+        if (status) {
+            // In production, enforce payment confirmation before moving beyond Pending (unless Cancelled)
+            if (process.env.NODE_ENV === 'production' && order.paymentStatus !== 'Successful' && status !== 'Pending' && status !== 'Cancelled') {
+                res.status(400);
+                throw new Error('Cannot process an order that has not been paid for');
+            }
+            order.orderStatus = status;
         }
 
-        order.orderStatus = status;
-        const updatedOrder = await order.save();
+        if (paymentStatus) {
+            order.paymentStatus = paymentStatus;
+        }
 
+        const updatedOrder = await order.save();
         res.json(updatedOrder);
     } catch (error) {
         next(error);
