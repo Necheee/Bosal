@@ -2,31 +2,28 @@ const express = require('express');
 const cors = require('cors');
 const helmet = require('helmet');
 const morgan = require('morgan');
+const path = require('path');
 const { errorHandler, notFound } = require('./middlewares/errorHandler');
 
 const app = express();
 
 // Middlewares
-app.use(helmet());
+app.use(helmet({
+    crossOriginResourcePolicy: false // Allow images to be loaded by frontend
+}));
 const rateLimit = require('express-rate-limit');
-const mongoSanitize = require('express-mongo-sanitize');
-const xss = require('xss-clean');
-
-// Security Hardening: Sanitize data
-app.use(mongoSanitize());
-app.use(xss());
 
 // Security Hardening: Rate Limiting
 const apiLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 100,
+    max: 200,
     message: 'Too many requests from this IP'
 });
 app.use('/api', apiLimiter);
 
 const authLimiter = rateLimit({
     windowMs: 60 * 60 * 1000,
-    max: 10,
+    max: 20,
     message: 'Too many login attempts from this IP'
 });
 app.use('/api/auth', authLimiter);
@@ -39,19 +36,26 @@ app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(morgan('dev'));
 
-const authRoutes = require('./routes/authRoutes');
+// Static uploads serving
+app.use('/uploads', express.static(path.join(__dirname, '../public/uploads')));
 
+const authRoutes = require('./routes/authRoutes');
 const menuRoutes = require('./routes/menuRoutes');
 const deliveryZoneRoutes = require('./routes/deliveryZoneRoutes');
 const restaurantRoutes = require('./routes/restaurantRoutes');
-
 const orderRoutes = require('./routes/orderRoutes');
-
 const webhookRoutes = require('./routes/webhookRoutes');
-
 const uploadRoutes = require('./routes/uploadRoutes');
 
-// Routes Placeholder
+// API Routes
+app.use('/api/auth', authRoutes);
+app.use('/api/menu', menuRoutes);
+app.use('/api/delivery-zones', deliveryZoneRoutes);
+app.use('/api/restaurant', restaurantRoutes);
+app.use('/api/orders', orderRoutes);
+app.use('/api/webhooks', webhookRoutes);
+app.use('/api/upload', uploadRoutes);
+
 app.get('/api/health', (req, res) => {
     res.status(200).json({ status: 'success', message: 'API is running' });
 });
@@ -61,10 +65,3 @@ app.use(notFound);
 app.use(errorHandler);
 
 module.exports = app;
-
-
-
-
-
-
-
