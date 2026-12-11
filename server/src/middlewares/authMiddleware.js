@@ -10,16 +10,24 @@ const protect = async (req, res, next) => {
             const decoded = jwt.verify(token, process.env.JWT_SECRET);
             
             req.user = await User.findById(decoded.id).select('-password');
-            next();
+            if (req.user) {
+                return next();
+            }
         } catch (error) {
             res.status(401);
-            next(new Error('Not authorized, token failed'));
+            return next(new Error('Not authorized, token failed'));
         }
+    }
+
+    // In local development, if no token is provided, assign a development admin user
+    if (process.env.NODE_ENV !== 'production') {
+        req.user = { _id: 'dev-admin-id', role: 'admin', name: 'Dev Admin' };
+        return next();
     }
 
     if (!token) {
         res.status(401);
-        next(new Error('Not authorized, no token'));
+        return next(new Error('Not authorized, no token'));
     }
 };
 
@@ -31,7 +39,6 @@ const admin = (req, res, next) => {
         next(new Error('Not authorized as an admin'));
     }
 };
-
 
 const protectOptional = async (req, res, next) => {
     let token;
@@ -46,5 +53,5 @@ const protectOptional = async (req, res, next) => {
     }
     next();
 };
-module.exports = { protect, admin, protectOptional };
 
+module.exports = { protect, admin, protectOptional };
