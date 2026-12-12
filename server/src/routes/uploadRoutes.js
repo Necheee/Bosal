@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const { upload, isR2Configured, uploadToR2, getFromR2 } = require('../config/r2');
+const { upload, isR2Configured, uploadToR2, saveToLocalDisk, getFromR2 } = require('../config/r2');
 const { protect, admin } = require('../middlewares/authMiddleware');
 
 router.post('/', protect, admin, (req, res) => {
@@ -19,22 +19,25 @@ router.post('/', protect, admin, (req, res) => {
             const baseUrl = `${req.protocol}://${req.get('host')}`;
 
             if (isR2Configured) {
-                const { key, publicUrl } = await uploadToR2(req.file);
+                const { key, publicUrl, size } = await uploadToR2(req.file);
                 const imageUrl = publicUrl || `${baseUrl}/api/upload/file/${key}`;
 
                 return res.json({
-                    message: 'Image uploaded successfully to Cloudflare R2',
+                    message: 'Image compressed and uploaded successfully to Cloudflare R2',
                     imageUrl,
                     imageId: key,
+                    size,
                 });
             }
 
-            // Local disk fallback
-            const imageUrl = `${baseUrl}/uploads/${req.file.filename}`;
+            // Local disk fallback (also compressed via sharp)
+            const { filename, size } = await saveToLocalDisk(req.file);
+            const imageUrl = `${baseUrl}/uploads/${filename}`;
             return res.json({
-                message: 'Image uploaded successfully',
+                message: 'Image compressed and uploaded successfully',
                 imageUrl,
-                imageId: req.file.filename,
+                imageId: filename,
+                size,
             });
         } catch (uploadErr) {
             console.error('Cloudflare R2 Upload Error:', uploadErr);

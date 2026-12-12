@@ -1,5 +1,6 @@
 const { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } = require('@aws-sdk/client-s3');
 const multer = require('multer');
+const sharp = require('sharp');
 const path = require('path');
 const fs = require('fs');
 
@@ -24,69 +25,92 @@ const r2Client = isR2Configured
       })
     : null;
 
-const allowedMimeTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif'];
+const allowedMimeTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'image/gif', 'image/avif'];
 
 const fileFilter = (req, file, cb) => {
     if (allowedMimeTypes.includes(file.mimetype)) {
         cb(null, true);
     } else {
-        cb(new Error('Only JPG, PNG, WEBP, and GIF image files are allowed'), false);
+        cb(new Error('Only image files (JPG, PNG, WEBP, GIF, AVIF) are allowed'), false);
     }
 };
 
-let upload;
+// Always use memoryStorage with a generous 30MB incoming limit so large photos
+// can be automatically compressed down below 5MB before saving to R2 or disk.
+const upload = multer({
+    storage: multer.memoryStorage(),
+    limits: { fileSize: 30 * 1024 * 1024 }, // 30MB raw input limit
+    fileFilter,
+});
 
-if (isR2Configured) {
-    upload = multer({
-        storage: multer.memoryStorage(),
-        limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
-        fileFilter,
-    });
-} else {
-    // Fallback: Local disk storage when Cloudflare R2 env vars are not set
-    const uploadsDir = path.join(__dirname, '../../public/uploads');
-    if (!fs.existsSync(uploadsDir)) {
-        fs.mkdirSync(uploadsDir, { recursive: true });
+const TARGET_MAX_BYTES = 4.5 * 1024 * 1024; // Keep final compressed output well under 5MB
+
+const compressImage = async (buffer) => {
+    let quality = 82;
+    let maxDimension = 1600;
+    let compressed = await sharp(buffer)
+        .rotate() // Respect EXIF orientation from phone cameras
+        .resize({ width: maxDimension, height: maxDimension, fit: 'inside', withoutEnlargement: true })
+        .webp({ quality })
+        .toBuffer();
+
+    // If still above target size, progressively reduce quality and dimensions
+    while (compressed.length > TARGET_MAX_BYTES && quality > 30) {
+        quality -= 15;
+        maxDimension = Math.max(800, maxDimension - 250);
+        compressed = await sharp(buffer)
+            .rotate()
+            .resize({ width: maxDimension, height: maxDimension, fit: 'inside', withoutEnlargement: true })
+            .webp({ quality })
+            .toBuffer();
     }
 
-    const storage = multer.diskStorage({
-        destination: (req, file, cb) => {
-            cb(null, uploadsDir);
-        },
-        filename: (req, file, cb) => {
-            const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
-            const ext = path.extname(file.originalname) || '.jpg';
-            cb(null, 'dish-' + uniqueSuffix + ext);
-        },
-    });
-    upload = multer({
-        storage,
-        limits: { fileSize: 5 * 1024 * 1024 },
-        fileFilter,
-    });
-}
+    return {
+        buffer: compressed,
+        mimetype: 'image/webp',
+        ext: '.webp',
+    };
+};
 
 const uploadToR2 = async (file) => {
     if (!r2Client) {
         throw new Error('Cloudflare R2 is not configured');
     }
 
+    const { buffer, mimetype, ext } = await compressImage(file.buffer);
     const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
-    const ext = path.extname(file.originalname) || '.jpg';
     const key = `bosal_menu/dish-${uniqueSuffix}${ext}`;
 
     await r2Client.send(
         new PutObjectCommand({
             Bucket: bucketName,
             Key: key,
-            Body: file.buffer,
-            ContentType: file.mimetype,
+            Body: buffer,
+            ContentType: mimetype,
         })
     );
 
     return {
         key,
+        size: buffer.length,
         publicUrl: publicUrl ? `${publicUrl}/${key}` : null,
+    };
+};
+
+const saveToLocalDisk = async (file) => {
+    const uploadsDir = path.join(__dirname, '../../public/uploads');
+    if (!fs.existsSync(uploadsDir)) {
+        fs.mkdirSync(uploadsDir, { recursive: true });
+    }
+
+    const { buffer, ext } = await compressImage(file.buffer);
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
+    const filename = `dish-${uniqueSuffix}${ext}`;
+    fs.writeFileSync(path.join(uploadsDir, filename), buffer);
+
+    return {
+        filename,
+        size: buffer.length,
     };
 };
 
@@ -120,7 +144,9 @@ module.exports = {
     r2Client,
     upload,
     isR2Configured,
+    compressImage,
     uploadToR2,
+    saveToLocalDisk,
     getFromR2,
     deleteFromR2,
 };
