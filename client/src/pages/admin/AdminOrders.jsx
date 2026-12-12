@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Search, Filter, Eye, X, CheckCircle, Clock, Truck, Check, AlertCircle } from 'lucide-react';
+import { Search, Filter, Eye, X } from 'lucide-react';
 import api from '../../api/axios';
+import { toast } from '../../store/toastStore';
 
 const STATUS_OPTIONS = ['Pending', 'Confirmed', 'Preparing', 'Out for Delivery', 'Delivered', 'Cancelled'];
 
@@ -13,7 +14,6 @@ const AdminOrders = () => {
   const [showFilterMenu, setShowFilterMenu] = useState(false);
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [updatingId, setUpdatingId] = useState(null);
-  const [notification, setNotification] = useState('');
 
   const fetchOrders = async () => {
     try {
@@ -22,6 +22,7 @@ const AdminOrders = () => {
       setOrders(res.data);
     } catch (err) {
       console.error('Failed to load orders:', err);
+      toast.error('Could not load orders from server.', 'Load Failed');
     } finally {
       setLoading(false);
     }
@@ -39,12 +40,39 @@ const AdminOrders = () => {
       if (selectedOrder && selectedOrder._id === orderId) {
         setSelectedOrder(prev => ({ ...prev, orderStatus: newStatus }));
       }
-      setNotification(`Order status updated to ${newStatus}`);
-      setTimeout(() => setNotification(''), 3000);
+      toast.success(`Order status updated to ${newStatus}.`, 'Status Updated');
     } catch (error) {
       console.error('Failed to update status:', error);
       const msg = error.response?.data?.message || 'Could not update status';
-      alert(`Status update failed: ${msg}`);
+      toast.error(msg, 'Status Update Failed');
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const handleMarkPaid = async (orderId) => {
+    try {
+      setUpdatingId(orderId);
+      const res = await api.put(`/orders/${orderId}/status`, { paymentStatus: 'Successful' });
+      const updated = res.data;
+      setOrders(prev =>
+        prev.map(o =>
+          o._id === orderId
+            ? { ...o, paymentStatus: updated.paymentStatus, orderStatus: updated.orderStatus }
+            : o
+        )
+      );
+      if (selectedOrder && selectedOrder._id === orderId) {
+        setSelectedOrder(prev => ({
+          ...prev,
+          paymentStatus: updated.paymentStatus,
+          orderStatus: updated.orderStatus,
+        }));
+      }
+      toast.success('Payment marked as Successful.', 'Payment Confirmed');
+    } catch (error) {
+      console.error('Failed to confirm payment:', error);
+      toast.error(error.response?.data?.message || 'Could not confirm payment', 'Confirmation Failed');
     } finally {
       setUpdatingId(null);
     }
@@ -69,13 +97,15 @@ const AdminOrders = () => {
   const filteredOrders = orders.filter(order => {
     const custName = order.user?.name || order.guestInfo?.name || '';
     const custPhone = order.guestInfo?.phone || '';
+    const transferName = order.transferAccountName || '';
     const orderRef = order.orderId || order._id || '';
-    
-    const matchesSearch = 
-      custName.toLowerCase().includes(searchQuery.toLowerCase()) || 
+
+    const matchesSearch =
+      custName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      transferName.toLowerCase().includes(searchQuery.toLowerCase()) ||
       custPhone.includes(searchQuery) ||
       orderRef.toLowerCase().includes(searchQuery.toLowerCase());
-    
+
     const matchesStatus = statusFilter === 'All' || order.orderStatus === statusFilter;
 
     return matchesSearch && matchesStatus;
@@ -83,49 +113,34 @@ const AdminOrders = () => {
 
   return (
     <div className="space-y-6 relative">
-      {/* Toast Notification */}
-      <AnimatePresence>
-        {notification && (
-          <motion.div 
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            className="fixed top-6 right-6 z-50 bg-bosal-deep-green text-bosal-beige px-5 py-3 rounded-xl shadow-xl flex items-center gap-2"
-          >
-            <CheckCircle className="w-5 h-5 text-bosal-bright-green" />
-            <span className="font-medium text-sm">{notification}</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
-      
       {/* Header Actions */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div className="relative w-full sm:w-96">
           <Search className="w-5 h-5 absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400" />
-          <input 
-            type="text" 
-            placeholder="Search by customer, phone, or order ID..." 
+          <input
+            type="text"
+            placeholder="Search by customer, account name, phone, or ID..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
             className="w-full pl-10 pr-4 py-2 border border-gray-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-bosal-bright-green"
           />
         </div>
         <div className="relative flex items-center gap-3">
-          <button 
+          <button
             onClick={() => setShowFilterMenu(!showFilterMenu)}
             className="flex items-center gap-2 px-4 py-2 bg-white border border-gray-200 rounded-xl font-medium text-gray-600 hover:bg-gray-50 transition-colors shadow-sm"
           >
-            <Filter className="w-4 h-4" /> 
+            <Filter className="w-4 h-4" />
             {statusFilter === 'All' ? 'Filter by Status' : statusFilter}
           </button>
-          
-          <button 
+
+          <button
             onClick={fetchOrders}
             className="px-4 py-2 bg-bosal-deep-green text-bosal-beige rounded-xl font-medium hover:bg-bosal-bright-green transition-colors text-sm shadow-sm"
           >
             Refresh
           </button>
-          
+
           {showFilterMenu && (
             <div className="absolute right-0 top-12 w-48 bg-white rounded-xl shadow-xl border border-gray-100 py-2 z-20">
               {['All', ...STATUS_OPTIONS].map(status => (
@@ -146,7 +161,7 @@ const AdminOrders = () => {
       </div>
 
       {/* Orders Table */}
-      <motion.div 
+      <motion.div
         initial={{ opacity: 0, y: 20 }}
         animate={{ opacity: 1, y: 0 }}
         className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden"
@@ -205,11 +220,27 @@ const AdminOrders = () => {
                         <span className="block text-xs font-normal text-gray-400">{totalItems} item{totalItems > 1 ? 's' : ''}</span>
                       </td>
                       <td className="p-4">
-                        <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-semibold ${
-                          order.paymentStatus === 'Successful' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'
-                        }`}>
-                          {order.paymentStatus || 'Pending'}
-                        </span>
+                        <div className="flex flex-col items-start gap-1">
+                          <span className={`inline-block px-2.5 py-1 rounded-full text-xs font-semibold ${
+                            order.paymentStatus === 'Successful' ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200'
+                          }`}>
+                            {order.paymentStatus || 'Pending'}
+                          </span>
+                          {order.transferAccountName && (
+                            <span className="text-[11px] text-gray-500" title="Bank transfer sender account name">
+                              From: <strong className="text-gray-700">{order.transferAccountName}</strong>
+                            </span>
+                          )}
+                          {order.paymentStatus !== 'Successful' && (
+                            <button
+                              disabled={updatingId === order._id}
+                              onClick={() => handleMarkPaid(order._id)}
+                              className="text-[11px] font-semibold text-bosal-bright-green hover:underline disabled:opacity-50"
+                            >
+                              Mark Paid
+                            </button>
+                          )}
+                        </div>
                       </td>
                       <td className="p-4">
                         <div className="relative">
@@ -228,7 +259,7 @@ const AdminOrders = () => {
                         </div>
                       </td>
                       <td className="p-4 text-center">
-                        <button 
+                        <button
                           onClick={() => setSelectedOrder(order)}
                           className="p-2 text-bosal-deep-green hover:bg-bosal-beige/60 rounded-lg transition-colors inline-flex items-center gap-1 text-xs font-semibold"
                           title="View Order Details"
@@ -249,12 +280,12 @@ const AdminOrders = () => {
       <AnimatePresence>
         {selectedOrder && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-            <motion.div 
+            <motion.div
               initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
               className="absolute inset-0 bg-bosal-deep-green/50 backdrop-blur-sm"
               onClick={() => setSelectedOrder(null)}
             />
-            <motion.div 
+            <motion.div
               initial={{ opacity: 0, scale: 0.95 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.95 }}
               className="relative bg-white rounded-2xl shadow-2xl w-full max-w-lg overflow-hidden z-10 max-h-[90vh] flex flex-col"
             >
@@ -284,6 +315,11 @@ const AdminOrders = () => {
                   )}
                   {selectedOrder.guestInfo?.email && (
                     <p className="text-xs text-gray-600">Email: {selectedOrder.guestInfo.email}</p>
+                  )}
+                  {selectedOrder.transferAccountName && (
+                    <p className="text-xs text-bosal-deep-green pt-1 border-t border-bosal-deep-green/10">
+                      <strong>Bank Transfer Sender Account:</strong> {selectedOrder.transferAccountName}
+                    </p>
                   )}
                   {selectedOrder.fulfilmentMethod === 'delivery' && selectedOrder.deliveryInfo && (
                     <p className="text-xs text-gray-600 pt-1 border-t border-bosal-deep-green/10">
@@ -329,17 +365,29 @@ const AdminOrders = () => {
                 </div>
 
                 {/* Change Status Inside Modal */}
-                <div className="p-4 bg-gray-50 rounded-xl space-y-2">
-                  <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider">Update Order Status</label>
-                  <select
-                    value={selectedOrder.orderStatus || 'Pending'}
-                    onChange={(e) => handleStatusChange(selectedOrder._id, e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-200 rounded-xl bg-white font-medium text-sm focus:outline-none focus:ring-2 focus:ring-bosal-bright-green"
-                  >
-                    {STATUS_OPTIONS.map(st => (
-                      <option key={st} value={st}>{st}</option>
-                    ))}
-                  </select>
+                <div className="p-4 bg-gray-50 rounded-xl space-y-3">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-600 uppercase tracking-wider mb-2">Update Order Status</label>
+                    <select
+                      value={selectedOrder.orderStatus || 'Pending'}
+                      onChange={(e) => handleStatusChange(selectedOrder._id, e.target.value)}
+                      className="w-full px-3 py-2 border border-gray-200 rounded-xl bg-white font-medium text-sm focus:outline-none focus:ring-2 focus:ring-bosal-bright-green"
+                    >
+                      {STATUS_OPTIONS.map(st => (
+                        <option key={st} value={st}>{st}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {selectedOrder.paymentStatus !== 'Successful' && (
+                    <button
+                      disabled={updatingId === selectedOrder._id}
+                      onClick={() => handleMarkPaid(selectedOrder._id)}
+                      className="w-full py-2.5 bg-bosal-deep-green text-bosal-beige rounded-xl font-bold text-sm hover:bg-bosal-bright-green transition-colors disabled:opacity-50"
+                    >
+                      Confirm Payment Received
+                    </button>
+                  )}
                 </div>
               </div>
             </motion.div>
