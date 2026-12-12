@@ -1,5 +1,7 @@
-const { initializePayment } = require('../services/paystackService');
+const { isPaystackConfigured, initializePayment, verifyPayment } = require('../services/paystackService');
+const { sendEmail, sendOrderStatusEmail, isEmailConfigured } = require('../services/emailService');
 const Order = require('../models/Order');
+const User = require('../models/User');
 const MenuItem = require('../models/MenuItem');
 const DeliveryZone = require('../models/DeliveryZone');
 const RestaurantSettings = require('../models/RestaurantSettings');
@@ -10,7 +12,14 @@ const generateOrderId = () => {
 
 const createOrder = async (req, res, next) => {
     try {
-        const { items, fulfilmentMethod, deliveryInfo, guestInfo } = req.body;
+        const {
+            items,
+            fulfilmentMethod,
+            deliveryInfo,
+            guestInfo,
+            paymentMethod = 'card',
+            transferAccountName,
+        } = req.body;
 
         const settings = await RestaurantSettings.findOne();
         if (settings && !settings.isAcceptingOrders) {
@@ -23,12 +32,25 @@ const createOrder = async (req, res, next) => {
             throw new Error('No order items');
         }
 
+        if (paymentMethod === 'transfer' && (!transferAccountName || !transferAccountName.trim())) {
+            res.status(400);
+            throw new Error('Please enter the account name you are transferring from');
+        }
+
+        // Check Paystack availability before saving an order when paying online via card
+        if (paymentMethod === 'card' && !isPaystackConfigured()) {
+            res.status(503);
+            throw new Error(
+                'Online card payment (Paystack) is not configured yet. Please add PAYSTACK_SECRET_KEY to server/.env or choose Bank Transfer.'
+            );
+        }
+
         let subtotal = 0;
         const processedItems = [];
 
         for (const item of items) {
             const dbItem = await MenuItem.findById(item.menuItem);
-            
+
             if (!dbItem) {
                 res.status(404);
                 throw new Error('Menu item not found: ' + item.menuItem);
@@ -43,7 +65,7 @@ const createOrder = async (req, res, next) => {
                 menuItem: dbItem._id,
                 name: dbItem.name,
                 quantity: item.quantity,
-                priceAtPurchase: dbItem.price
+                priceAtPurchase: dbItem.price,
             });
         }
 
@@ -63,7 +85,7 @@ const createOrder = async (req, res, next) => {
 
         const total = subtotal + deliveryFee;
         const orderId = generateOrderId();
-        
+
         const orderData = {
             orderId,
             items: processedItems,
@@ -72,8 +94,10 @@ const createOrder = async (req, res, next) => {
             total,
             fulfilmentMethod,
             deliveryInfo: fulfilmentMethod === 'delivery' ? deliveryInfo : undefined,
+            paymentMethod,
+            transferAccountName: paymentMethod === 'transfer' ? transferAccountName.trim() : undefined,
             paymentStatus: 'Pending',
-            orderStatus: 'Pending'
+            orderStatus: 'Pending',
         };
 
         if (req.user) {
@@ -86,25 +110,106 @@ const createOrder = async (req, res, next) => {
             orderData.guestInfo = guestInfo;
         }
 
-        const createdOrder = await Order.create(orderData);
-        const paymentEmail = req.user ? req.user.email : guestInfo.email;
+        const paymentEmail = req.user ? req.user.email : guestInfo?.email;
 
-        if (!paymentEmail) {
+        if (paymentMethod === 'card' && !paymentEmail) {
             res.status(400);
-            throw new Error('Email is required for payment processing');
+            throw new Error('Email is required for card payment processing');
         }
 
-        const paystackData = await initializePayment(paymentEmail, total, orderId);
-        res.status(201).json({
-            order: createdOrder,
-            authorization_url: paystackData.authorization_url
-        });
+        const createdOrder = await Order.create(orderData);
 
+        // Bank Transfer: order stays Pending until payment is confirmed
+        if (paymentMethod === 'transfer') {
+            return res.status(201).json({
+                order: createdOrder,
+                paymentMethod: 'transfer',
+                authorization_url: null,
+            });
+        }
+
+        // Card Payment via Paystack
+        try {
+            const paystackData = await initializePayment(paymentEmail, total, orderId);
+            return res.status(201).json({
+                order: createdOrder,
+                paymentMethod: 'card',
+                authorization_url: paystackData.authorization_url,
+            });
+        } catch (paystackErr) {
+            // Roll back pending order if Paystack initialization failed
+            await Order.findByIdAndDelete(createdOrder._id);
+            res.status(502);
+            throw paystackErr;
+        }
     } catch (error) {
         next(error);
     }
 };
 
+// @desc    Verify payment status for an order (used before clearing cart)
+// @route   GET /api/orders/verify/:reference
+// @access  Public
+const verifyOrderPayment = async (req, res, next) => {
+    try {
+        const { reference } = req.params;
+        const order = await Order.findOne({ orderId: reference });
+
+        if (!order) {
+            res.status(404);
+            throw new Error('Order not found');
+        }
+
+        // Already confirmed as paid (e.g., via webhook or admin confirmation)
+        if (order.paymentStatus === 'Successful') {
+            return res.json({
+                verified: true,
+                paymentStatus: order.paymentStatus,
+                orderStatus: order.orderStatus,
+                order,
+            });
+        }
+
+        // Check live with Paystack if configured
+        if (isPaystackConfigured()) {
+            try {
+                const paystackData = await verifyPayment(reference);
+                if (paystackData && paystackData.status === 'success') {
+                    order.paymentStatus = 'Successful';
+                    if (order.orderStatus === 'Pending') {
+                        order.orderStatus = 'Confirmed';
+                    }
+                    order.paystackReference = paystackData.reference || reference;
+                    await order.save();
+
+                    return res.json({
+                        verified: true,
+                        paymentStatus: order.paymentStatus,
+                        orderStatus: order.orderStatus,
+                        order,
+                    });
+                }
+
+                if (paystackData && (paystackData.status === 'failed' || paystackData.status === 'abandoned')) {
+                    order.paymentStatus = 'Failed';
+                    await order.save();
+                }
+            } catch (err) {
+                // Transaction may not exist on Paystack (e.g., bank transfer order)
+                console.warn('Paystack verify lookup skipped:', err.message);
+            }
+        }
+
+        return res.json({
+            verified: false,
+            paymentStatus: order.paymentStatus,
+            orderStatus: order.orderStatus,
+            order,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
 
 // @desc    Get all orders (Admin only)
 // @route   GET /api/orders
@@ -125,34 +230,130 @@ const updateOrderStatus = async (req, res, next) => {
     try {
         const { status, paymentStatus } = req.body;
         const validStatuses = ['Pending', 'Confirmed', 'Preparing', 'Out for Delivery', 'Delivered', 'Cancelled'];
-        
+        const validPaymentStatuses = ['Pending', 'Successful', 'Failed'];
+
         if (status && !validStatuses.includes(status)) {
             res.status(400);
             throw new Error('Invalid status update');
         }
 
-        const order = await Order.findById(req.params.id);
-        
+        if (paymentStatus && !validPaymentStatuses.includes(paymentStatus)) {
+            res.status(400);
+            throw new Error('Invalid payment status update');
+        }
+
+        const order = await Order.findById(req.params.id).populate('user', 'name email');
+
         if (!order) {
             res.status(404);
             throw new Error('Order not found');
         }
 
+        const prevStatus = order.orderStatus;
+        const prevPaymentStatus = order.paymentStatus;
+
+        if (paymentStatus) {
+            order.paymentStatus = paymentStatus;
+            if (paymentStatus === 'Successful' && order.orderStatus === 'Pending' && !status) {
+                order.orderStatus = 'Confirmed';
+            }
+        }
+
         if (status) {
-            // In production, enforce payment confirmation before moving beyond Pending (unless Cancelled)
-            if (process.env.NODE_ENV === 'production' && order.paymentStatus !== 'Successful' && status !== 'Pending' && status !== 'Cancelled') {
+            if (
+                process.env.NODE_ENV === 'production' &&
+                order.paymentStatus !== 'Successful' &&
+                status !== 'Pending' &&
+                status !== 'Cancelled'
+            ) {
                 res.status(400);
                 throw new Error('Cannot process an order that has not been paid for');
             }
             order.orderStatus = status;
         }
 
-        if (paymentStatus) {
-            order.paymentStatus = paymentStatus;
+        const updatedOrder = await order.save();
+
+        // Notify customer by email if configured (non-blocking)
+        const statusChanged = updatedOrder.orderStatus !== prevStatus;
+        const paymentConfirmed =
+            updatedOrder.paymentStatus === 'Successful' && prevPaymentStatus !== 'Successful';
+        if (statusChanged || paymentConfirmed) {
+            sendOrderStatusEmail(updatedOrder, { statusChanged, paymentConfirmed }).catch(() => {});
         }
 
-        const updatedOrder = await order.save();
         res.json(updatedOrder);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// Format safe public tracking view of an order (no private admin fields leaked)
+const formatTrackedOrder = (order) => ({
+    _id: order._id,
+    orderId: order.orderId,
+    customerName: order.user?.name || order.guestInfo?.name || 'Customer',
+    items: order.items,
+    subtotal: order.subtotal,
+    deliveryFee: order.deliveryFee,
+    total: order.total,
+    fulfilmentMethod: order.fulfilmentMethod,
+    deliveryAddress: order.deliveryInfo?.address || null,
+    paymentMethod: order.paymentMethod || 'card',
+    transferAccountName: order.transferAccountName || null,
+    paymentStatus: order.paymentStatus,
+    orderStatus: order.orderStatus,
+    createdAt: order.createdAt,
+    updatedAt: order.updatedAt,
+});
+
+// @desc    Track a single order by Order ID (Guest & Logged-in users)
+// @route   GET /api/orders/track/:orderId
+// @access  Public
+const trackOrder = async (req, res, next) => {
+    try {
+        const rawId = (req.params.orderId || '').trim().replace(/^#/, '');
+        if (!rawId) {
+            res.status(400);
+            throw new Error('Please enter an Order ID');
+        }
+
+        const order = await Order.findOne({
+            orderId: { $regex: `^${rawId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, $options: 'i' },
+        }).populate('user', 'name');
+
+        if (!order) {
+            res.status(404);
+            throw new Error(`No order found with ID "${rawId}"`);
+        }
+
+        res.json(formatTrackedOrder(order));
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Find recent orders by phone number (for Guest users who forgot their Order ID)
+// @route   GET /api/orders/track-phone/:phone
+// @access  Public
+const trackOrdersByPhone = async (req, res, next) => {
+    try {
+        const digits = (req.params.phone || '').replace(/\D/g, '');
+        if (digits.length < 7) {
+            res.status(400);
+            throw new Error('Please enter a valid phone number');
+        }
+
+        // Match last 10 digits so +2348012345678 and 08012345678 both match
+        const tail = digits.slice(-10);
+        const orders = await Order.find({
+            'guestInfo.phone': { $regex: tail },
+        })
+            .sort({ createdAt: -1 })
+            .limit(10)
+            .populate('user', 'name');
+
+        res.json(orders.map(formatTrackedOrder));
     } catch (error) {
         next(error);
     }
@@ -167,14 +368,139 @@ const getUserOrders = async (req, res, next) => {
             res.status(401);
             throw new Error('Not authorized to view these orders');
         }
-        // Fetch only orders belonging to the logged-in user
         const orders = await Order.find({ user: req.user._id }).sort({ createdAt: -1 });
         res.json(orders);
     } catch (error) {
         next(error);
     }
 };
-module.exports = { createOrder, getOrders, updateOrderStatus, getUserOrders };
 
+// @desc    Get live aggregated customers list (registered users + guest orderers)
+// @route   GET /api/orders/customers
+// @access  Private/Admin
+const getAdminCustomers = async (req, res, next) => {
+    try {
+        const [users, orders] = await Promise.all([
+            User.find({ role: 'customer' }).select('-password').lean(),
+            Order.find().sort({ createdAt: -1 }).populate('user', 'name email phone createdAt').lean(),
+        ]);
 
+        const customerMap = new Map();
 
+        // Seed registered users first
+        users.forEach((u) => {
+            const key = u._id.toString();
+            customerMap.set(key, {
+                id: key,
+                name: u.name || 'Customer',
+                email: u.email || '',
+                phone: u.phone || '',
+                type: 'Registered',
+                orders: 0,
+                spent: 0,
+                joined: u.createdAt,
+                lastOrderDate: null,
+            });
+        });
+
+        // Aggregate orders (matching registered users or creating guest entries)
+        orders.forEach((order) => {
+            const isRegistered = Boolean(order.user?._id);
+            const email = (order.user?.email || order.guestInfo?.email || '').trim().toLowerCase();
+            const phone = (order.user?.phone || order.guestInfo?.phone || '').trim();
+            const name = (order.user?.name || order.guestInfo?.name || 'Guest Customer').trim();
+
+            const key = isRegistered
+                ? order.user._id.toString()
+                : email
+                ? `guest-email:${email}`
+                : phone
+                ? `guest-phone:${phone}`
+                : `guest-order:${order._id}`;
+
+            if (!customerMap.has(key)) {
+                customerMap.set(key, {
+                    id: key,
+                    name,
+                    email: order.user?.email || order.guestInfo?.email || '',
+                    phone,
+                    type: isRegistered ? 'Registered' : 'Guest',
+                    orders: 0,
+                    spent: 0,
+                    joined: order.createdAt,
+                    lastOrderDate: order.createdAt,
+                });
+            }
+
+            const entry = customerMap.get(key);
+            entry.orders += 1;
+            if (order.orderStatus !== 'Cancelled') {
+                entry.spent += order.total || 0;
+            }
+            if (!entry.name || entry.name === 'Guest Customer') entry.name = name;
+            if (!entry.email && (order.guestInfo?.email || order.user?.email)) {
+                entry.email = order.guestInfo?.email || order.user?.email;
+            }
+            if (!entry.phone && phone) entry.phone = phone;
+            if (new Date(order.createdAt) < new Date(entry.joined)) {
+                entry.joined = order.createdAt;
+            }
+            if (!entry.lastOrderDate || new Date(order.createdAt) > new Date(entry.lastOrderDate)) {
+                entry.lastOrderDate = order.createdAt;
+            }
+        });
+
+        const customers = Array.from(customerMap.values()).sort(
+            (a, b) => b.spent - a.spent || b.orders - a.orders
+        );
+
+        res.json(customers);
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Send a direct email message to a customer (Admin only)
+// @route   POST /api/orders/customers/email
+// @access  Private/Admin
+const sendCustomerEmail = async (req, res, next) => {
+    try {
+        const { email, subject, message } = req.body;
+        if (!email || !subject || !message) {
+            res.status(400);
+            throw new Error('Email, subject, and message are required');
+        }
+
+        if (!isEmailConfigured()) {
+            res.status(503);
+            throw new Error('Email service is not configured yet. Please add EMAIL_USER and EMAIL_PASS to server/.env.');
+        }
+
+        const sent = await sendEmail({
+            email,
+            subject,
+            message: `<div style="font-family: Arial, sans-serif; line-height: 1.6; color: #1b3a2d;">${message.replace(/\n/g, '<br/>')}</div>`,
+        });
+
+        if (!sent) {
+            res.status(500);
+            throw new Error('Failed to send email. Check your SMTP settings.');
+        }
+
+        res.json({ message: 'Email sent successfully' });
+    } catch (error) {
+        next(error);
+    }
+};
+
+module.exports = {
+    createOrder,
+    verifyOrderPayment,
+    trackOrder,
+    trackOrdersByPhone,
+    getOrders,
+    updateOrderStatus,
+    getUserOrders,
+    getAdminCustomers,
+    sendCustomerEmail,
+};

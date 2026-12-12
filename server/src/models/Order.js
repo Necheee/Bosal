@@ -25,6 +25,12 @@ const orderSchema = new mongoose.Schema({
         address: { type: String },
         landmark: { type: String }
     },
+    paymentMethod: {
+        type: String,
+        enum: ['card', 'transfer'],
+        default: 'card'
+    },
+    transferAccountName: { type: String },
     paymentStatus: { 
         type: String, 
         enum: ['Pending', 'Successful', 'Failed', 'Cancelled', 'Expired'], 
@@ -32,7 +38,7 @@ const orderSchema = new mongoose.Schema({
     },
     orderStatus: { 
         type: String, 
-        enum: ['Pending', 'Confirmed', 'Preparing', 'Out for Delivery', 'Delivered'], 
+        enum: ['Pending', 'Confirmed', 'Preparing', 'Out for Delivery', 'Delivered', 'Cancelled'], 
         default: 'Pending' 
     },
     paystackReference: { type: String }
