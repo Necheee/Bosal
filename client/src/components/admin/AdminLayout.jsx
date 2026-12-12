@@ -11,6 +11,7 @@ const AdminLayout = () => {
     { name: 'Orders', path: '/admin/orders', icon: ShoppingBag },
     { name: 'Menu Items', path: '/admin/menu', icon: UtensilsCrossed },
     { name: 'Customers', path: '/admin/customers', icon: Users },
+    { name: 'Settings', path: '/admin/settings', icon: Settings },
   ];
 
   const isActive = (path) => {
