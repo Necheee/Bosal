@@ -3,16 +3,21 @@ import { ShoppingCart, Menu as MenuIcon, X, User } from 'lucide-react';
 import { useState } from 'react';
 import useCartStore from '../../store/cartStore';
 import useAuthStore from '../../store/authStore';
+import useOrderTrackStore from '../../store/orderTrackStore';
 
 const Navbar = () => {
   const [isOpen, setIsOpen] = useState(false);
   const items = useCartStore((state) => state.items);
   const totalItems = items.reduce((sum, item) => sum + item.quantity, 0);
   const user = useAuthStore((state) => state.user);
+  const unreadCount = useOrderTrackStore(
+    (state) => state.notifications.filter((n) => !n.read).length
+  );
 
   const links = [
     { name: 'Home', path: '/' },
     { name: 'Menu', path: '/menu' },
+    { name: 'Track Order', path: '/track-order', badge: unreadCount },
     { name: 'About', path: '/about' },
     { name: 'Gallery', path: '/gallery' },
     { name: 'Contact', path: '/contact' },
@@ -36,9 +41,14 @@ const Navbar = () => {
               <Link
                 key={link.name}
                 to={link.path}
-                className="text-sm font-medium text-bosal-deep-green hover:text-bosal-bright-green transition-colors"
+                className="relative inline-flex items-center gap-1.5 text-sm font-medium text-bosal-deep-green hover:text-bosal-bright-green transition-colors"
               >
                 {link.name}
+                {link.badge > 0 && (
+                  <span className="bg-bosal-bright-green text-white text-[10px] font-bold rounded-full min-w-[18px] h-[18px] px-1 flex items-center justify-center">
+                    {link.badge}
+                  </span>
+                )}
               </Link>
             ))}
           </div>
