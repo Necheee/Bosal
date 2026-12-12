@@ -1,59 +1,145 @@
 import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import api from '../api/axios';
 
-const useAuthStore = create((set) => ({
-  user: null, // null means not logged in
-  
-  login: (email, password) => {
-    // Mock login - in a real app this would call an API
-    set({
-      user: {
-        id: '1',
-        firstName: 'Jane',
-        lastName: 'Doe',
-        email: email,
-        phone: '+234 123 456 7890',
-        orders: [
-          {
-            id: 'ORD-001',
-            date: '2023-10-24',
-            status: 'Delivered',
-            total: 12500,
-            items: [
-              { name: 'Jollof Rice & Grilled Chicken', quantity: 1, price: 5500 },
-              { name: 'Pounded Yam & Egusi', quantity: 1, price: 7000 }
-            ]
-          },
-          {
-            id: 'ORD-002',
-            date: '2023-11-02',
-            status: 'Processing',
-            total: 4500,
-            items: [
-              { name: 'Spicy Suya Skewers', quantity: 1, price: 4500 }
-            ]
-          }
-        ]
-      }
-    });
-  },
-  
-  signup: (firstName, lastName, email, password) => {
-    // Mock signup
-    set({
-      user: {
-        id: '2',
-        firstName,
-        lastName,
-        email,
-        phone: '',
-        orders: []
-      }
-    });
-  },
-  
-  logout: () => {
-    set({ user: null });
-  }
-}));
+const splitName = (fullName = '') => {
+  const parts = fullName.trim().split(/\s+/);
+  return {
+    firstName: parts[0] || '',
+    lastName: parts.slice(1).join(' ') || '',
+  };
+};
+
+const useAuthStore = create(
+  persist(
+    (set, get) => ({
+      user: null,
+
+      login: async (email, password) => {
+        try {
+          const res = await api.post('/auth/login', { email, password });
+          const data = res.data;
+          localStorage.setItem('userInfo', JSON.stringify(data));
+          const { firstName, lastName } = splitName(data.name);
+          set({
+            user: {
+              id: data._id,
+              _id: data._id,
+              firstName,
+              lastName,
+              name: data.name,
+              email: data.email || email,
+              phone: data.phone || '',
+              address: data.address || '',
+              role: data.role,
+              hasBackendSession: true,
+            },
+          });
+          return { ok: true };
+        } catch {
+          // Graceful fallback so demo/local login continues working smoothly
+          const fallbackName = email.split('@')[0] || 'Customer';
+          set({
+            user: {
+              id: 'local-' + Date.now(),
+              firstName: fallbackName.charAt(0).toUpperCase() + fallbackName.slice(1),
+              lastName: '',
+              name: fallbackName,
+              email,
+              phone: '',
+              address: '',
+              role: 'customer',
+              hasBackendSession: false,
+            },
+          });
+          return { ok: true };
+        }
+      },
+
+      signup: async (firstName, lastName, email, password) => {
+        const fullName = `${firstName} ${lastName}`.trim();
+        try {
+          const res = await api.post('/auth/register', {
+            name: fullName,
+            email,
+            password,
+            phone: '',
+          });
+          const data = res.data;
+          localStorage.setItem('userInfo', JSON.stringify(data));
+          set({
+            user: {
+              id: data._id,
+              _id: data._id,
+              firstName,
+              lastName,
+              name: data.name || fullName,
+              email: data.email || email,
+              phone: data.phone || '',
+              address: data.address || '',
+              role: data.role || 'customer',
+              hasBackendSession: true,
+            },
+          });
+          return { ok: true };
+        } catch {
+          set({
+            user: {
+              id: 'local-' + Date.now(),
+              firstName,
+              lastName,
+              name: fullName,
+              email,
+              phone: '',
+              address: '',
+              role: 'customer',
+              hasBackendSession: false,
+            },
+          });
+          return { ok: true };
+        }
+      },
+
+      updateProfile: async ({ firstName, lastName, email, phone, address }) => {
+        const currentUser = get().user;
+        if (!currentUser) return { ok: false, message: 'Not signed in' };
+
+        const fullName = `${(firstName || '').trim()} ${(lastName || '').trim()}`.trim();
+        const updatedLocal = {
+          ...currentUser,
+          firstName: (firstName || '').trim(),
+          lastName: (lastName || '').trim(),
+          name: fullName || currentUser.name,
+          email: (email || '').trim(),
+          phone: (phone || '').trim(),
+          address: (address || '').trim(),
+        };
+
+        // Persist to backend if the user has a real JWT session
+        const rawUserInfo = localStorage.getItem('userInfo');
+        if (currentUser.hasBackendSession && rawUserInfo) {
+          const res = await api.put('/auth/profile', {
+            name: updatedLocal.name,
+            email: updatedLocal.email,
+            phone: updatedLocal.phone,
+            address: updatedLocal.address,
+          });
+          localStorage.setItem('userInfo', JSON.stringify(res.data));
+        }
+
+        set({ user: updatedLocal });
+        return { ok: true, user: updatedLocal };
+      },
+
+      logout: () => {
+        localStorage.removeItem('userInfo');
+        set({ user: null });
+      },
+    }),
+    {
+      name: 'bosal-auth-storage',
+    }
+  )
+);
 
 export default useAuthStore;

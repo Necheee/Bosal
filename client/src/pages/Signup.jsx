@@ -13,16 +13,15 @@ const Signup = () => {
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
     setIsLoading(true);
-    
-    // Simulate network delay
-    setTimeout(() => {
-      signup(firstName, lastName, email, password);
-      setIsLoading(false);
+    try {
+      await signup(firstName, lastName, email, password);
       navigate('/profile');
-    }, 1000);
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
