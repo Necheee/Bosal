@@ -13,18 +13,18 @@ app.use(helmet({
 }));
 const rateLimit = require('express-rate-limit');
 
-// Security Hardening: Rate Limiting
+// Security Hardening: Rate Limiting (generous in local dev so admin/tracking never gets throttled)
 const apiLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
-    max: 200,
-    message: 'Too many requests from this IP'
+    max: process.env.NODE_ENV === 'production' ? 300 : 3000,
+    message: { message: 'Too many requests from this IP, please try again shortly.' }
 });
 app.use('/api', apiLimiter);
 
 const authLimiter = rateLimit({
     windowMs: 60 * 60 * 1000,
-    max: 20,
-    message: 'Too many login attempts from this IP'
+    max: process.env.NODE_ENV === 'production' ? 20 : 200,
+    message: { message: 'Too many login attempts from this IP, please try again later.' }
 });
 app.use('/api/auth', authLimiter);
 
