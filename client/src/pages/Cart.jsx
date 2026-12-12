@@ -55,19 +55,21 @@ const Cart = () => {
 
               <div className="space-y-8 md:space-y-6">
                 <AnimatePresence>
-                  {items.map((item) => (
+                  {items.map((item) => {
+                    const itemId = item._id || item.id;
+                    return (
                     <motion.div
                       layout
                       initial={{ opacity: 0, y: 20 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, scale: 0.95 }}
-                      key={item.id}
+                      key={itemId}
                       className="flex flex-col md:grid md:grid-cols-12 items-center gap-4 md:gap-6 border-b border-bosal-deep-green/5 pb-6 last:border-0 last:pb-0"
                     >
                       {/* Item Info */}
                       <div className="col-span-6 flex items-center gap-4 w-full">
                         <img 
-                          src={item.image} 
+                          src={item.imageUrl || item.image || 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=400'} 
                           alt={item.name} 
                           className="w-20 h-20 md:w-24 md:h-24 object-cover rounded-xl shadow-sm"
                         />
@@ -75,7 +77,7 @@ const Cart = () => {
                           <h3 className="text-lg font-bold text-bosal-deep-green leading-tight mb-1">{item.name}</h3>
                           <p className="text-bosal-deep-green/60 text-sm mb-2">₦{item.price.toLocaleString()} each</p>
                           <button 
-                            onClick={() => removeFromCart(item.id)}
+                            onClick={() => removeFromCart(itemId)}
                             className="text-red-500 text-sm font-medium hover:text-red-700 transition-colors flex items-center gap-1"
                           >
                             <Trash2 className="w-4 h-4" /> Remove
@@ -88,14 +90,14 @@ const Cart = () => {
                         <span className="md:hidden font-bold text-bosal-deep-green/50 text-sm uppercase">Quantity:</span>
                         <div className="flex items-center gap-3 bg-bosal-beige rounded-full p-1 border border-bosal-deep-green/10">
                           <button 
-                            onClick={() => updateQuantity(item.id, item.quantity - 1)}
+                            onClick={() => updateQuantity(itemId, item.quantity - 1)}
                             className="w-8 h-8 rounded-full bg-white flex items-center justify-center text-bosal-deep-green hover:bg-bosal-deep-green hover:text-bosal-beige transition-colors shadow-sm"
                           >
                             -
                           </button>
                           <span className="font-bold w-6 text-center text-bosal-deep-green">{item.quantity}</span>
                           <button 
-                            onClick={() => updateQuantity(item.id, item.quantity + 1)}
+                            onClick={() => updateQuantity(itemId, item.quantity + 1)}
                             className="w-8 h-8 rounded-full bg-white flex items-center justify-center text-bosal-deep-green hover:bg-bosal-deep-green hover:text-bosal-beige transition-colors shadow-sm"
                           >
                             +
@@ -111,7 +113,8 @@ const Cart = () => {
                         </span>
                       </div>
                     </motion.div>
-                  ))}
+                    );
+                  })}
                 </AnimatePresence>
               </div>
             </div>
