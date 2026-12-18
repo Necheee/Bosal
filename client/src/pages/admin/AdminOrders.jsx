@@ -35,12 +35,15 @@ const AdminOrders = () => {
   const handleStatusChange = async (orderId, newStatus) => {
     try {
       setUpdatingId(orderId);
-      await api.put(`/orders/${orderId}/status`, { status: newStatus });
+      const res = await api.put(`/orders/${orderId}/status`, { status: newStatus }, { timeout: 45000 });
       setOrders(prev => prev.map(o => o._id === orderId ? { ...o, orderStatus: newStatus } : o));
       if (selectedOrder && selectedOrder._id === orderId) {
         setSelectedOrder(prev => ({ ...prev, orderStatus: newStatus }));
       }
-      toast.success(`Order status updated to ${newStatus}.`, 'Status Updated');
+      const emailNote = res.data?.emailNotification?.sent
+        ? ` Email sent to ${res.data.emailNotification.recipient}.`
+        : '';
+      toast.success(`Order status updated to ${newStatus}.${emailNote}`, 'Status Updated');
     } catch (error) {
       console.error('Failed to update status:', error);
       const msg = error.response?.data?.message || 'Could not update status';
@@ -53,7 +56,7 @@ const AdminOrders = () => {
   const handleMarkPaid = async (orderId) => {
     try {
       setUpdatingId(orderId);
-      const res = await api.put(`/orders/${orderId}/status`, { paymentStatus: 'Successful' });
+      const res = await api.put(`/orders/${orderId}/status`, { paymentStatus: 'Successful' }, { timeout: 45000 });
       const updated = res.data;
       setOrders(prev =>
         prev.map(o =>
@@ -69,7 +72,10 @@ const AdminOrders = () => {
           orderStatus: updated.orderStatus,
         }));
       }
-      toast.success('Payment marked as Successful.', 'Payment Confirmed');
+      const emailNote = updated?.emailNotification?.sent
+        ? ` Receipt emailed to ${updated.emailNotification.recipient}.`
+        : '';
+      toast.success(`Payment marked as Successful.${emailNote}`, 'Payment Confirmed');
     } catch (error) {
       console.error('Failed to confirm payment:', error);
       toast.error(error.response?.data?.message || 'Could not confirm payment', 'Confirmation Failed');

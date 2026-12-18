@@ -48,11 +48,16 @@ const AdminCustomers = () => {
 
     setSendingEmail(true);
     try {
-      await api.post('/orders/customers/email', {
-        email: selectedCustomer.email,
-        subject: emailContent.subject,
-        message: emailContent.message,
-      });
+      await api.post(
+        '/orders/customers/email',
+        {
+          email: selectedCustomer.email,
+          name: selectedCustomer.name,
+          subject: emailContent.subject,
+          message: emailContent.message,
+        },
+        { timeout: 45000 }
+      );
       setIsEmailModalOpen(false);
       toast.success(`Email sent to ${selectedCustomer.name}.`, 'Message Sent');
     } catch (err) {

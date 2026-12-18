@@ -1,4 +1,5 @@
 const RestaurantSettings = require('../models/RestaurantSettings');
+const { isEmailConfigured, sendDirectCustomerMessage } = require('../services/emailService');
 
 const DEFAULT_BANK = {
     bankName: 'Guaranty Trust Bank (GTB)',
@@ -28,7 +29,10 @@ const getRestaurantStatus = async (req, res, next) => {
         } else {
             ensureBankDefaults(settings);
         }
-        res.json(settings);
+        res.json({
+            ...settings.toObject(),
+            emailConfigured: isEmailConfigured(),
+        });
     } catch (error) {
         next(error);
     }
@@ -62,10 +66,46 @@ const updateRestaurantStatus = async (req, res, next) => {
         }
 
         await settings.save();
-        res.json(settings);
+        res.json({
+            ...settings.toObject(),
+            emailConfigured: isEmailConfigured(),
+        });
     } catch (error) {
         next(error);
     }
 };
 
-module.exports = { getRestaurantStatus, updateRestaurantStatus };
+// @desc    Send a test email to verify SMTP configuration (Admin only)
+// @route   POST /api/restaurant/test-email
+// @access  Private/Admin
+const sendTestEmail = async (req, res, next) => {
+    try {
+        const targetEmail = (req.body?.email || process.env.ADMIN_EMAIL || process.env.EMAIL_USER || '').trim();
+        if (!targetEmail) {
+            res.status(400);
+            throw new Error('Please enter an email address to send the test email to');
+        }
+        if (!isEmailConfigured()) {
+            res.status(503);
+            throw new Error('Email is not configured yet. Add EMAIL_USER and EMAIL_PASS to server/.env.');
+        }
+
+        const result = await sendDirectCustomerMessage({
+            email: targetEmail,
+            customerName: 'Bosal Admin',
+            subject: 'Bosal Email Configuration Test',
+            body: 'Your Bosal Stores & Kitchen email service is connected and working! Customers will now automatically receive payment receipts, order status updates, and admin messages.',
+        });
+
+        if (!result.sent) {
+            res.status(500);
+            throw new Error(`SMTP test failed: ${result.reason || 'Check EMAIL_HOST, EMAIL_PORT, EMAIL_USER, and EMAIL_PASS'}`);
+        }
+
+        res.json({ message: `Test email sent successfully to ${targetEmail}` });
+    } catch (error) {
+        next(error);
+    }
+};
+
+module.exports = { getRestaurantStatus, updateRestaurantStatus, sendTestEmail };
