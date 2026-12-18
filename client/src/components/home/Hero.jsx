@@ -32,7 +32,7 @@ const Hero = () => {
                 to="/about" 
                 className="border border-bosal-deep-green/20 text-bosal-deep-green px-8 py-4 rounded-full text-center font-medium hover:bg-bosal-deep-green/5 transition-colors"
               >
-                Explore Menu
+                Our Story
               </Link>
             </div>
           </motion.div>
