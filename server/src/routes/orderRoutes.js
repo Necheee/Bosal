@@ -2,7 +2,9 @@ const express = require('express');
 const router = express.Router();
 const {
     createOrder,
+    getPaymentConfig,
     verifyOrderPayment,
+    retryOrderPayment,
     trackOrder,
     trackOrdersByPhone,
     getOrders,
@@ -13,8 +15,10 @@ const {
 } = require('../controllers/orderController');
 const { protectOptional, protect, admin } = require('../middlewares/authMiddleware');
 
+router.get('/payment-config', getPaymentConfig);
 router.post('/checkout', protectOptional, createOrder);
 router.get('/verify/:reference', verifyOrderPayment);
+router.post('/:orderId/retry-payment', retryOrderPayment);
 router.get('/track/:orderId', trackOrder);
 router.get('/track-phone/:phone', trackOrdersByPhone);
 router.get('/my-orders', protect, getUserOrders);

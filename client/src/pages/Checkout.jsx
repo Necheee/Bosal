@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowLeft, CreditCard, Wallet, Truck, Store, CheckCircle2, ShoppingCart, Clock, RefreshCw } from 'lucide-react';
+import PaystackPop from '@paystack/inline-js';
 import useCartStore from '../store/cartStore';
 import useAuthStore from '../store/authStore';
 import useOrderTrackStore from '../store/orderTrackStore';
@@ -13,6 +14,7 @@ const Checkout = () => {
   const { items, getSubtotal, deliveryFee: defaultDeliveryFee, clearCart } = useCartStore();
   const user = useAuthStore((state) => state.user);
   const addTrackedOrder = useOrderTrackStore((state) => state.addTrackedOrder);
+  const syncOrderStatus = useOrderTrackStore((state) => state.syncOrderStatus);
   const [zones, setZones] = useState([]);
   const [selectedZone, setSelectedZone] = useState('');
   const [bankDetails, setBankDetails] = useState({
@@ -32,6 +34,7 @@ const Checkout = () => {
 
   const [orderMethod, setOrderMethod] = useState('delivery'); // 'delivery' or 'pickup'
   const [paymentMethod, setPaymentMethod] = useState('card'); // 'card' or 'transfer'
+  const [paystackConfig, setPaystackConfig] = useState({ paystackEnabled: true, paystackMode: null });
   const [isProcessing, setIsProcessing] = useState(false);
 
   // Completed bank transfer / confirmed state
@@ -54,6 +57,12 @@ const Checkout = () => {
         }
       })
       .catch((err) => console.error('Failed to load bank details:', err));
+
+    api.get('/orders/payment-config')
+      .then((res) => {
+        if (res.data) setPaystackConfig(res.data);
+      })
+      .catch(() => {});
   }, []);
 
   const activeZone = zones.find((z) => z._id === selectedZone);
@@ -140,10 +149,64 @@ const Checkout = () => {
         addTrackedOrder(res.data.order);
       }
 
-      // Card payment via Paystack: keep cart until Paystack payment is verified successful
-      if (res.data.authorization_url) {
-        toast.info('Redirecting you to Paystack secure checkout...', 'Redirecting');
-        window.location.href = res.data.authorization_url;
+      // Card payment via Paystack Inline Popup (stays right on our website!)
+      if (res.data.access_code) {
+        const orderRef = res.data.reference || res.data.order?.orderId;
+        const popup = new PaystackPop();
+        popup.resumeTransaction(res.data.access_code, {
+          onLoad: () => {
+            setIsProcessing(false);
+          },
+          onSuccess: async (transaction) => {
+            setIsProcessing(true);
+            toast.info('Payment received! Confirming your order...', 'Verifying Payment');
+            try {
+              const refToVerify = transaction?.reference || orderRef;
+              const verifyRes = await api.get(`/orders/verify/${encodeURIComponent(refToVerify)}`);
+              const verifiedOrder = verifyRes.data.order || res.data.order;
+
+              if (verifiedOrder) {
+                addTrackedOrder(verifiedOrder);
+                syncOrderStatus(verifiedOrder);
+              }
+
+              if (verifyRes.data.verified && verifyRes.data.paymentStatus === 'Successful') {
+                clearCart(); // Clear cart ONLY after verified successful payment
+                setPendingOrder(verifiedOrder);
+                setPaymentConfirmed(true);
+                toast.success('Payment successful! Your order is confirmed.', 'Order Confirmed');
+              } else {
+                toast.warning(
+                  'Payment is still being verified. Check your order status on Track Order.',
+                  'Verification Pending'
+                );
+              }
+            } catch (verifyErr) {
+              console.error('Inline Paystack verification error:', verifyErr);
+              toast.error(
+                verifyErr.response?.data?.message ||
+                  'Payment went through, but verification timed out. Please check Track Order.',
+                'Verification Error'
+              );
+            } finally {
+              setIsProcessing(false);
+            }
+          },
+          onCancel: () => {
+            setIsProcessing(false);
+            toast.info(
+              'Payment window closed. Your items are still safely in your cart.',
+              'Payment Cancelled'
+            );
+          },
+          onError: (error) => {
+            setIsProcessing(false);
+            toast.error(
+              error?.message || 'Could not complete Paystack payment. Your cart items are still saved.',
+              'Payment Error'
+            );
+          },
+        });
         return;
       }
 
@@ -537,11 +600,28 @@ const Checkout = () => {
                       initial={{ opacity: 0, y: 6 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -6 }}
-                      className="bg-bosal-beige/50 p-6 rounded-2xl border border-bosal-deep-green/10"
+                      className="bg-bosal-beige/50 p-6 rounded-2xl border border-bosal-deep-green/10 space-y-3 text-center"
                     >
-                      <p className="text-bosal-deep-green/80 text-center text-sm">
-                        You will be redirected to Paystack's secure payment page to complete your transaction. Your cart items will stay saved until your payment succeeds.
-                      </p>
+                      <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-bold">
+                        <span className="px-2.5 py-1 rounded-full bg-white text-bosal-deep-green border border-bosal-deep-green/10">Visa</span>
+                        <span className="px-2.5 py-1 rounded-full bg-white text-bosal-deep-green border border-bosal-deep-green/10">Mastercard</span>
+                        <span className="px-2.5 py-1 rounded-full bg-white text-bosal-deep-green border border-bosal-deep-green/10">Verve</span>
+                        <span className="px-2.5 py-1 rounded-full bg-white text-bosal-deep-green border border-bosal-deep-green/10">USSD &amp; Bank</span>
+                        {paystackConfig.paystackMode === 'test' && (
+                          <span className="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 border border-amber-200">
+                            Test Mode
+                          </span>
+                        )}
+                      </div>
+                      {paystackConfig.paystackEnabled ? (
+                        <p className="text-bosal-deep-green/80 text-sm">
+                          A secure Paystack payment popup will open right here on this page—you won't leave our website. Your cart items stay saved until payment succeeds.
+                        </p>
+                      ) : (
+                        <p className="text-amber-800 bg-amber-50 border border-amber-200 rounded-xl p-3 text-xs font-medium">
+                          Paystack key is not configured in <code className="font-mono">server/.env</code> yet. Add <code className="font-mono">PAYSTACK_SECRET_KEY</code> to enable card payments, or select <strong>Bank Transfer</strong> above.
+                        </p>
+                      )}
                     </motion.div>
                   )}
                   {paymentMethod === 'transfer' && (

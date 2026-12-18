@@ -1,20 +1,26 @@
 const axios = require('axios');
 
 const isPaystackConfigured = () => {
-    const key = process.env.PAYSTACK_SECRET_KEY;
-    return Boolean(key && key.startsWith('sk_') && !key.includes('xxxx'));
+    const key = (process.env.PAYSTACK_SECRET_KEY || '').trim();
+    return Boolean(key && (key.startsWith('sk_test_') || key.startsWith('sk_live_')) && !key.includes('xxxx'));
+};
+
+const isPaystackTestMode = () => {
+    const key = (process.env.PAYSTACK_SECRET_KEY || '').trim();
+    return key.startsWith('sk_test_');
 };
 
 const getPaystackClient = () =>
     axios.create({
         baseURL: 'https://api.paystack.co',
+        timeout: 15000,
         headers: {
-            Authorization: 'Bearer ' + process.env.PAYSTACK_SECRET_KEY,
+            Authorization: 'Bearer ' + (process.env.PAYSTACK_SECRET_KEY || '').trim(),
             'Content-Type': 'application/json',
         },
     });
 
-const initializePayment = async (email, amount, orderId) => {
+const initializePayment = async ({ email, amount, reference, orderId, customerName = '', phone = '', items = [] }) => {
     if (!isPaystackConfigured()) {
         throw new Error('Paystack is not configured. Please set PAYSTACK_SECRET_KEY in server/.env');
     }
@@ -25,13 +31,33 @@ const initializePayment = async (email, amount, orderId) => {
         'http://localhost:5173'
     ).replace(/\/+$/, '');
 
+    const txRef = reference || orderId;
+    const amountInKobo = Math.round(Number(amount) * 100);
+
     try {
         const paystackApi = getPaystackClient();
         const response = await paystackApi.post('/transaction/initialize', {
-            email: email,
-            amount: Math.round(amount * 100),
-            reference: orderId,
+            email,
+            amount: amountInKobo,
+            currency: 'NGN',
+            reference: txRef,
             callback_url: `${clientBaseUrl}/payment-verification`,
+            channels: ['card', 'bank', 'ussd', 'bank_transfer', 'mobile_money'],
+            metadata: {
+                orderId,
+                customerName,
+                phone,
+                itemCount: items.reduce((sum, i) => sum + (i.quantity || 1), 0),
+                custom_fields: [
+                    { display_name: 'Order ID', variable_name: 'order_id', value: orderId },
+                    ...(customerName
+                        ? [{ display_name: 'Customer', variable_name: 'customer_name', value: customerName }]
+                        : []),
+                    ...(phone
+                        ? [{ display_name: 'Phone', variable_name: 'phone', value: phone }]
+                        : []),
+                ],
+            },
         });
         return response.data.data;
     } catch (error) {
@@ -57,4 +83,9 @@ const verifyPayment = async (reference) => {
     }
 };
 
-module.exports = { isPaystackConfigured, initializePayment, verifyPayment };
+module.exports = {
+    isPaystackConfigured,
+    isPaystackTestMode,
+    initializePayment,
+    verifyPayment,
+};

@@ -1,21 +1,25 @@
 import { useEffect, useState, useCallback } from 'react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { CheckCircle2, XCircle, Clock, RefreshCw, ShoppingCart } from 'lucide-react';
+import { CheckCircle2, XCircle, Clock, RefreshCw, ShoppingCart, CreditCard } from 'lucide-react';
+import PaystackPop from '@paystack/inline-js';
 import api from '../api/axios';
 import useCartStore from '../store/cartStore';
 import useOrderTrackStore from '../store/orderTrackStore';
+import { toast } from '../store/toastStore';
 
 const PaymentVerification = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const clearCart = useCartStore((state) => state.clearCart);
   const addTrackedOrder = useOrderTrackStore((state) => state.addTrackedOrder);
+  const syncOrderStatus = useOrderTrackStore((state) => state.syncOrderStatus);
 
   const reference = searchParams.get('reference') || searchParams.get('trxref');
   const [status, setStatus] = useState('verifying'); // 'verifying' | 'success' | 'pending' | 'failed'
   const [order, setOrder] = useState(null);
   const [errorMsg, setErrorMsg] = useState('');
+  const [retrying, setRetrying] = useState(false);
 
   const checkPayment = useCallback(async () => {
     if (!reference) {
@@ -27,14 +31,17 @@ const PaymentVerification = () => {
     setStatus('verifying');
     try {
       const res = await api.get(`/orders/verify/${encodeURIComponent(reference)}`);
-      setOrder(res.data.order);
-      if (res.data.order) {
-        addTrackedOrder(res.data.order);
+      const verifiedOrder = res.data.order;
+      setOrder(verifiedOrder);
+      if (verifiedOrder) {
+        addTrackedOrder(verifiedOrder);
+        syncOrderStatus(verifiedOrder);
       }
 
       if (res.data.verified && res.data.paymentStatus === 'Successful') {
-        clearCart(); // Only clear the cart once payment is verified as successful
+        clearCart(); // Clear cart ONLY after Paystack payment is verified successful
         setStatus('success');
+        toast.success('Payment verified! Your order is confirmed.', 'Payment Successful');
       } else if (res.data.paymentStatus === 'Failed') {
         setStatus('failed');
         setErrorMsg('Your payment did not go through. Your items are still saved in your cart.');
@@ -46,11 +53,45 @@ const PaymentVerification = () => {
       setStatus('failed');
       setErrorMsg(err.response?.data?.message || 'Could not verify payment right now. Your cart items are still saved.');
     }
-  }, [reference, clearCart]);
+  }, [reference, clearCart, addTrackedOrder, syncOrderStatus]);
 
   useEffect(() => {
     checkPayment();
   }, [checkPayment]);
+
+  const handleRetryPayment = async () => {
+    if (!order?.orderId) {
+      navigate('/checkout');
+      return;
+    }
+    setRetrying(true);
+    try {
+      const res = await api.post(`/orders/${encodeURIComponent(order.orderId)}/retry-payment`);
+      if (res.data.access_code) {
+        const retryRef = res.data.reference;
+        const popup = new PaystackPop();
+        popup.resumeTransaction(res.data.access_code, {
+          onLoad: () => setRetrying(false),
+          onSuccess: (transaction) => {
+            const finalRef = transaction?.reference || retryRef;
+            navigate(`/payment-verification?reference=${encodeURIComponent(finalRef)}`, { replace: true });
+            checkPayment();
+          },
+          onCancel: () => {
+            setRetrying(false);
+            toast.info('Payment popup closed. Your items remain in your cart.', 'Payment Cancelled');
+          },
+          onError: (err) => {
+            setRetrying(false);
+            toast.error(err?.message || 'Payment could not be completed.', 'Payment Error');
+          },
+        });
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not restart Paystack payment.', 'Retry Failed');
+      setRetrying(false);
+    }
+  };
 
   return (
     <div className="min-h-screen bg-bosal-beige flex items-center justify-center pt-24 pb-20 px-4">
@@ -66,7 +107,7 @@ const PaymentVerification = () => {
               Verifying Payment...
             </h1>
             <p className="text-bosal-deep-green/70">
-              Please wait while we confirm your transaction for order{' '}
+              Please wait while we confirm your Paystack transaction for{' '}
               <span className="font-mono font-bold">{reference}</span>.
             </p>
           </>
@@ -81,22 +122,34 @@ const PaymentVerification = () => {
               Payment Successful!
             </h1>
             <p className="text-bosal-deep-green/70 mb-6">
-              Thank you for your order! Your payment has been confirmed and your cart has been cleared.
+              Thank you for your order! Your Paystack payment has been confirmed and your cart has been cleared.
             </p>
             {order && (
-              <div className="bg-bosal-beige/50 rounded-2xl p-5 mb-8 text-left space-y-2 text-sm text-bosal-deep-green">
+              <div className="bg-bosal-beige/50 rounded-2xl p-5 mb-8 text-left space-y-2.5 text-sm text-bosal-deep-green">
                 <div className="flex justify-between">
                   <span className="text-bosal-deep-green/60">Order ID</span>
                   <span className="font-mono font-bold">{order.orderId}</span>
                 </div>
+                {order.paystackReference && (
+                  <div className="flex justify-between">
+                    <span className="text-bosal-deep-green/60">Paystack Ref</span>
+                    <span className="font-mono text-xs font-semibold">{order.paystackReference}</span>
+                  </div>
+                )}
                 <div className="flex justify-between">
+                  <span className="text-bosal-deep-green/60">Items</span>
+                  <span className="font-semibold">
+                    {(order.items || []).reduce((s, i) => s + i.quantity, 0)} item(s)
+                  </span>
+                </div>
+                <div className="flex justify-between pt-2 border-t border-bosal-deep-green/10">
                   <span className="text-bosal-deep-green/60">Total Paid</span>
-                  <span className="font-bold text-bosal-bright-green">
+                  <span className="font-bold text-bosal-bright-green text-base">
                     ₦{order.total?.toLocaleString()}
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-bosal-deep-green/60">Status</span>
+                  <span className="text-bosal-deep-green/60">Order Status</span>
                   <span className="font-bold">{order.orderStatus}</span>
                 </div>
               </div>
@@ -130,18 +183,27 @@ const PaymentVerification = () => {
             </h1>
             <p className="text-bosal-deep-green/70 mb-8">
               We haven't received payment confirmation for{' '}
-              <span className="font-mono font-bold">{reference}</span> yet. Your items are still safely in your cart until payment is confirmed.
+              <span className="font-mono font-bold">{order?.orderId || reference}</span> yet. Your items are still safely in your cart.
             </p>
-            <div className="flex flex-col sm:flex-row gap-3 justify-center">
+            <div className="flex flex-col sm:flex-row gap-3 justify-center flex-wrap">
               <button
                 onClick={checkPayment}
-                className="inline-flex items-center justify-center gap-2 bg-bosal-deep-green text-bosal-beige px-8 py-3.5 rounded-full font-bold hover:bg-bosal-bright-green transition-colors"
+                className="inline-flex items-center justify-center gap-2 bg-bosal-deep-green text-bosal-beige px-7 py-3.5 rounded-full font-bold hover:bg-bosal-bright-green transition-colors"
               >
                 <RefreshCw className="w-4 h-4" /> Check Again
               </button>
+              {order?.orderId && (
+                <button
+                  onClick={handleRetryPayment}
+                  disabled={retrying}
+                  className="inline-flex items-center justify-center gap-2 bg-bosal-bright-green text-white px-7 py-3.5 rounded-full font-bold hover:bg-bosal-deep-green transition-colors disabled:opacity-60"
+                >
+                  <CreditCard className="w-4 h-4" /> {retrying ? 'Opening...' : 'Pay Now'}
+                </button>
+              )}
               <Link
                 to="/cart"
-                className="inline-flex items-center justify-center gap-2 border-2 border-bosal-deep-green/20 text-bosal-deep-green px-8 py-3.5 rounded-full font-bold hover:bg-bosal-beige transition-colors"
+                className="inline-flex items-center justify-center gap-2 border-2 border-bosal-deep-green/20 text-bosal-deep-green px-7 py-3.5 rounded-full font-bold hover:bg-bosal-beige transition-colors"
               >
                 <ShoppingCart className="w-4 h-4" /> Back to Cart
               </Link>
@@ -161,12 +223,22 @@ const PaymentVerification = () => {
               {errorMsg || 'Your payment could not be confirmed. Your items are still waiting in your cart.'}
             </p>
             <div className="flex flex-col sm:flex-row gap-3 justify-center">
-              <Link
-                to="/checkout"
-                className="inline-flex items-center justify-center gap-2 bg-bosal-deep-green text-bosal-beige px-8 py-3.5 rounded-full font-bold hover:bg-bosal-bright-green transition-colors"
-              >
-                Try Checkout Again
-              </Link>
+              {order?.orderId ? (
+                <button
+                  onClick={handleRetryPayment}
+                  disabled={retrying}
+                  className="inline-flex items-center justify-center gap-2 bg-bosal-deep-green text-bosal-beige px-8 py-3.5 rounded-full font-bold hover:bg-bosal-bright-green transition-colors disabled:opacity-60"
+                >
+                  <CreditCard className="w-4 h-4" /> {retrying ? 'Redirecting...' : 'Retry Payment'}
+                </button>
+              ) : (
+                <Link
+                  to="/checkout"
+                  className="inline-flex items-center justify-center gap-2 bg-bosal-deep-green text-bosal-beige px-8 py-3.5 rounded-full font-bold hover:bg-bosal-bright-green transition-colors"
+                >
+                  Try Checkout Again
+                </Link>
+              )}
               <Link
                 to="/cart"
                 className="inline-flex items-center justify-center gap-2 border-2 border-bosal-deep-green/20 text-bosal-deep-green px-8 py-3.5 rounded-full font-bold hover:bg-bosal-beige transition-colors"

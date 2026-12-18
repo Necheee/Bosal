@@ -1,5 +1,15 @@
-const { isPaystackConfigured, initializePayment, verifyPayment } = require('../services/paystackService');
-const { sendEmail, sendOrderStatusEmail, isEmailConfigured } = require('../services/emailService');
+const {
+    isPaystackConfigured,
+    isPaystackTestMode,
+    initializePayment,
+    verifyPayment,
+} = require('../services/paystackService');
+const {
+    sendDirectCustomerMessage,
+    sendOrderStatusEmail,
+    sendAdminOrderAlertEmail,
+    isEmailConfigured,
+} = require('../services/emailService');
 const Order = require('../models/Order');
 const User = require('../models/User');
 const MenuItem = require('../models/MenuItem');
@@ -121,6 +131,7 @@ const createOrder = async (req, res, next) => {
 
         // Bank Transfer: order stays Pending until payment is confirmed
         if (paymentMethod === 'transfer') {
+            sendAdminOrderAlertEmail(createdOrder, { eventLabel: 'New Bank Transfer Order' }).catch(() => {});
             return res.status(201).json({
                 order: createdOrder,
                 paymentMethod: 'transfer',
@@ -130,11 +141,26 @@ const createOrder = async (req, res, next) => {
 
         // Card Payment via Paystack
         try {
-            const paystackData = await initializePayment(paymentEmail, total, orderId);
+            const customerName = req.user ? req.user.name : guestInfo?.name || '';
+            const customerPhone = req.user ? req.user.phone : guestInfo?.phone || '';
+            const paystackData = await initializePayment({
+                email: paymentEmail,
+                amount: total,
+                reference: orderId,
+                orderId,
+                customerName,
+                phone: customerPhone,
+                items: processedItems,
+            });
+            createdOrder.paystackReference = paystackData.reference || orderId;
+            await createdOrder.save();
+
             return res.status(201).json({
                 order: createdOrder,
                 paymentMethod: 'card',
                 authorization_url: paystackData.authorization_url,
+                access_code: paystackData.access_code,
+                reference: paystackData.reference || orderId,
             });
         } catch (paystackErr) {
             // Roll back pending order if Paystack initialization failed
@@ -147,13 +173,26 @@ const createOrder = async (req, res, next) => {
     }
 };
 
+// @desc    Public payment gateway availability status (no secrets exposed)
+// @route   GET /api/orders/payment-config
+// @access  Public
+const getPaymentConfig = (req, res) => {
+    const enabled = isPaystackConfigured();
+    res.json({
+        paystackEnabled: enabled,
+        paystackMode: enabled ? (isPaystackTestMode() ? 'test' : 'live') : null,
+    });
+};
+
 // @desc    Verify payment status for an order (used before clearing cart)
 // @route   GET /api/orders/verify/:reference
 // @access  Public
 const verifyOrderPayment = async (req, res, next) => {
     try {
         const { reference } = req.params;
-        const order = await Order.findOne({ orderId: reference });
+        const order = await Order.findOne({
+            $or: [{ orderId: reference }, { paystackReference: reference }],
+        }).populate('user', 'name email');
 
         if (!order) {
             res.status(404);
@@ -173,14 +212,26 @@ const verifyOrderPayment = async (req, res, next) => {
         // Check live with Paystack if configured
         if (isPaystackConfigured()) {
             try {
-                const paystackData = await verifyPayment(reference);
+                const txRef = order.paystackReference || reference;
+                const paystackData = await verifyPayment(txRef);
+                const expectedKobo = Math.round(order.total * 100);
+                const paidKobo = Number(paystackData?.amount || 0);
+                const currency = (paystackData?.currency || 'NGN').toUpperCase();
+
                 if (paystackData && paystackData.status === 'success') {
+                    if (paidKobo < expectedKobo || currency !== 'NGN') {
+                        res.status(400);
+                        throw new Error('Paid amount does not match order total');
+                    }
+
                     order.paymentStatus = 'Successful';
                     if (order.orderStatus === 'Pending') {
                         order.orderStatus = 'Confirmed';
                     }
-                    order.paystackReference = paystackData.reference || reference;
+                    order.paystackReference = paystackData.reference || txRef;
                     await order.save();
+                    sendOrderStatusEmail(order, { paymentConfirmed: true }).catch(() => {});
+                    sendAdminOrderAlertEmail(order, { eventLabel: 'Paid Paystack Order' }).catch(() => {});
 
                     return res.json({
                         verified: true,
@@ -195,6 +246,9 @@ const verifyOrderPayment = async (req, res, next) => {
                     await order.save();
                 }
             } catch (err) {
+                if (err.message === 'Paid amount does not match order total') {
+                    throw err;
+                }
                 // Transaction may not exist on Paystack (e.g., bank transfer order)
                 console.warn('Paystack verify lookup skipped:', err.message);
             }
@@ -204,6 +258,59 @@ const verifyOrderPayment = async (req, res, next) => {
             verified: false,
             paymentStatus: order.paymentStatus,
             orderStatus: order.orderStatus,
+            order,
+        });
+    } catch (error) {
+        next(error);
+    }
+};
+
+// @desc    Generate a fresh Paystack payment link for an unpaid/failed order
+// @route   POST /api/orders/:orderId/retry-payment
+// @access  Public
+const retryOrderPayment = async (req, res, next) => {
+    try {
+        if (!isPaystackConfigured()) {
+            res.status(503);
+            throw new Error('Paystack is not configured yet.');
+        }
+
+        const order = await Order.findOne({ orderId: req.params.orderId }).populate('user', 'name email phone');
+        if (!order) {
+            res.status(404);
+            throw new Error('Order not found');
+        }
+        if (order.paymentStatus === 'Successful') {
+            res.status(400);
+            throw new Error('This order has already been paid for');
+        }
+
+        const email = order.user?.email || order.guestInfo?.email;
+        if (!email) {
+            res.status(400);
+            throw new Error('No email found on this order for Paystack payment');
+        }
+
+        // Paystack requires a unique reference on every retry attempt
+        const retryRef = `${order.orderId}-${Date.now().toString(36).toUpperCase().slice(-4)}`;
+        const paystackData = await initializePayment({
+            email,
+            amount: order.total,
+            reference: retryRef,
+            orderId: order.orderId,
+            customerName: order.user?.name || order.guestInfo?.name || '',
+            phone: order.user?.phone || order.guestInfo?.phone || '',
+            items: order.items,
+        });
+
+        order.paystackReference = paystackData.reference || retryRef;
+        order.paymentStatus = 'Pending';
+        await order.save();
+
+        res.json({
+            authorization_url: paystackData.authorization_url,
+            access_code: paystackData.access_code,
+            reference: order.paystackReference,
             order,
         });
     } catch (error) {
@@ -274,15 +381,31 @@ const updateOrderStatus = async (req, res, next) => {
 
         const updatedOrder = await order.save();
 
-        // Notify customer by email if configured (non-blocking)
+        // Notify customer by email if configured (fast with IPv4 SMTP)
         const statusChanged = updatedOrder.orderStatus !== prevStatus;
         const paymentConfirmed =
             updatedOrder.paymentStatus === 'Successful' && prevPaymentStatus !== 'Successful';
+        let emailResult = { sent: false };
+        const recipientEmail = updatedOrder.user?.email || updatedOrder.guestInfo?.email || null;
+
         if (statusChanged || paymentConfirmed) {
-            sendOrderStatusEmail(updatedOrder, { statusChanged, paymentConfirmed }).catch(() => {});
+            emailResult = await sendOrderStatusEmail(updatedOrder, {
+                statusChanged,
+                paymentConfirmed,
+            }).catch((err) => {
+                console.error('Order status email error:', err.message);
+                return { sent: false, reason: err.message };
+            });
         }
 
-        res.json(updatedOrder);
+        res.json({
+            ...updatedOrder.toObject(),
+            emailNotification: {
+                sent: Boolean(emailResult?.sent),
+                recipient: recipientEmail,
+                reason: emailResult?.reason || null,
+            },
+        });
     } catch (error) {
         next(error);
     }
@@ -465,7 +588,7 @@ const getAdminCustomers = async (req, res, next) => {
 // @access  Private/Admin
 const sendCustomerEmail = async (req, res, next) => {
     try {
-        const { email, subject, message } = req.body;
+        const { email, name, subject, message } = req.body;
         if (!email || !subject || !message) {
             res.status(400);
             throw new Error('Email, subject, and message are required');
@@ -476,15 +599,16 @@ const sendCustomerEmail = async (req, res, next) => {
             throw new Error('Email service is not configured yet. Please add EMAIL_USER and EMAIL_PASS to server/.env.');
         }
 
-        const sent = await sendEmail({
+        const result = await sendDirectCustomerMessage({
             email,
+            customerName: name || 'Valued Customer',
             subject,
-            message: `<div style="font-family: Arial, sans-serif; line-height: 1.6; color: #1b3a2d;">${message.replace(/\n/g, '<br/>')}</div>`,
+            body: message,
         });
 
-        if (!sent) {
+        if (!result.sent) {
             res.status(500);
-            throw new Error('Failed to send email. Check your SMTP settings.');
+            throw new Error(`Failed to send email: ${result.reason || 'Check your SMTP settings.'}`);
         }
 
         res.json({ message: 'Email sent successfully' });
@@ -495,7 +619,9 @@ const sendCustomerEmail = async (req, res, next) => {
 
 module.exports = {
     createOrder,
+    getPaymentConfig,
     verifyOrderPayment,
+    retryOrderPayment,
     trackOrder,
     trackOrdersByPhone,
     getOrders,
